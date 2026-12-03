@@ -269,6 +269,26 @@ impl Decoder {
             Self::Time => number(value, "parse time", "Failed to parse timestamp")
                 .and_then(parse_time)
                 .map(Decoded::LocalDateTime),
+            Self::OdError => Ok(Decoded::OdError(
+                integer(value).map_or_else(OdError::Unknown, errors),
+            )),
+            Self::MemberIdType => Ok(Decoded::MemberIdType(
+                integer(value).map_or_else(MemberIdType::UNKNOWN, member_id_type),
+            )),
+            Self::MemberDetails => bytes(
+                value,
+                "member details",
+                "Failed to base64 decode open directory member details data",
+            )
+            .and_then(member_details)
+            .map(Decoded::MemberDetails),
+            Self::SidDetails => bytes(
+                value,
+                "sid details",
+                "Failed to base64 decode open directory SID details data",
+            )
+            .and_then(sid_details)
+            .map(Decoded::SidDetails),
             // Not migrated yet: decode the value string, as before.
             legacy => {
                 let value_str = legacy_string(value);
@@ -291,11 +311,11 @@ impl Decoder {
             | Self::Ipv6
             | Self::Ipv4
             | Self::Sockaddr
-            | Self::Time => unreachable!("decoded from the raw value in `write`"),
-            Self::OdError => Decoded::OdError(errors(value)),
-            Self::MemberIdType => Decoded::MemberIdType(member_id_type(value)),
-            Self::MemberDetails => Decoded::MemberDetails(member_details(value)?),
-            Self::SidDetails => Decoded::SidDetails(sid_details(value)?),
+            | Self::Time
+            | Self::OdError
+            | Self::MemberIdType
+            | Self::MemberDetails
+            | Self::SidDetails => unreachable!("decoded from the raw value in `write`"),
             Self::ClientAuthorizationStatus => {
                 Decoded::ClientAuthorizationStatus(client_authorization_status(value)?)
             }
