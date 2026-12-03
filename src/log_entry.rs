@@ -208,7 +208,10 @@ impl<'a, 'b> LogEntry<'a, 'b> {
         &self.items
     }
 
-    /// Format the log message on demand. This is the only allocation point.
+    /// Format the log message on demand and cache it.
+    ///
+    /// This is the main allocation point: visiting entries mostly borrows from the parsed data.
+    /// To reuse one buffer across entries, use [`Self::write_message`].
     pub fn message(&self) -> Rc<String> {
         if let Some(msg) = self.cached_message() {
             return msg;
