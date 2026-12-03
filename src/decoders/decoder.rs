@@ -35,6 +35,7 @@ use super::{
 use crate::chunks::firehose::item::RawItemValue;
 use crate::helpers::{encode_standard, format_uuid};
 use std::fmt::Write;
+use std::str::FromStr;
 use uuid::Uuid;
 
 pub enum Decoded {
@@ -265,6 +266,9 @@ impl Decoder {
             Self::Sockaddr => bytes(value, "sock addr", "Failed to bas64 decode sockaddr data")
                 .and_then(sockaddr)
                 .map(Decoded::SockaddrData),
+            Self::Time => number(value, "parse time", "Failed to parse timestamp")
+                .and_then(parse_time)
+                .map(Decoded::LocalDateTime),
             // Not migrated yet: decode the value string, as before.
             legacy => {
                 let value_str = legacy_string(value);
@@ -286,7 +290,8 @@ impl Decoder {
             | Self::Uuid
             | Self::Ipv6
             | Self::Ipv4
-            | Self::Sockaddr => unreachable!("decoded from the raw value in `write`"),
+            | Self::Sockaddr
+            | Self::Time => unreachable!("decoded from the raw value in `write`"),
             Self::OdError => Decoded::OdError(errors(value)),
             Self::MemberIdType => Decoded::MemberIdType(member_id_type(value)),
             Self::MemberDetails => Decoded::MemberDetails(member_details(value)?),
@@ -305,7 +310,6 @@ impl Decoder {
             Self::LocationManagerStateTrackerState => {
                 Decoded::LocationTrackerState(location_manager_state_tracker_state(value)?)
             }
-            Self::Time => Decoded::LocalDateTime(parse_time(value)?),
             Self::DnsIdFlags => Decoded::DnsIdFlags(dns_idflags(value)?),
             Self::DnsHeader => Decoded::DnsHeader(parse_dns_header(value)?),
             Self::DnsRecordType => Decoded::DnsRecordType(dns_records(value)?),
@@ -367,6 +371,35 @@ fn integer(value: &RawItemValue<'_>) -> Result<i64, String> {
         | RawItemValue::Null
         | RawItemValue::Private { .. } => Err(legacy_string(value)),
     }
+}
+
+/// The value as a number of type `T`, for the decoders that parsed the value string.
+///
+/// A string is parsed as before. An integer converts if it fits in `T`, as its value string
+/// parsed. Bytes and empty values did not parse: returns `message` from `parser_name`.
+fn number<T>(
+    value: &RawItemValue<'_>,
+    parser_name: &'static str,
+    message: &'static str,
+) -> Result<T, DecoderError<'static>>
+where
+    T: TryFrom<i64> + TryFrom<u64> + FromStr,
+{
+    let number = match value {
+        RawItemValue::I64(n) => T::try_from(*n).ok(),
+        RawItemValue::U64(n) => T::try_from(*n).ok(),
+        RawItemValue::Str(s) => s.parse().ok(),
+        RawItemValue::Bytes(_)
+        | RawItemValue::Empty
+        | RawItemValue::Pending
+        | RawItemValue::Null
+        | RawItemValue::Private { .. } => None,
+    };
+    number.ok_or(DecoderError::Parse {
+        input: &[],
+        parser_name,
+        message,
+    })
 }
 
 /// The value as bytes, for the bytes decoders. An empty value is zero bytes.
