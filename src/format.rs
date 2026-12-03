@@ -1211,4 +1211,304 @@ mod tests {
              View was recently visible (timeout: 240 sec)"
         );
     }
+
+    /// Pins what `decode_annotation` returns for each annotation and raw value.
+    ///
+    /// Each decoder gets its real value type first (from the test logarchives), then values
+    /// of unexpected types: the old pipeline turned every value into a string before
+    /// decoding, so these show what that produced. `None`: no decoder, the value is
+    /// formatted normally.
+    #[test]
+    fn test_decode_annotation() {
+        use RawItemValue::*;
+        #[rustfmt::skip]
+        let cases: &[(&str, RawItemValue<'static>, Option<&str>)] = &[
+            // Annotation matching
+            ("BOOL, bool", I64(0), Some("NO")), // `BOOL` is checked before `bool`
+            ("public, bool, name=state", I64(1), Some("true")),
+            ("%{errno", I64(2), Some("No such file or directory")), // dead pattern: an annotation never contains `%{`
+            ("public, errno", I64(2), None), // plain `errno` must be the whole annotation
+            ("mdns:addrmv_upper", I64(1), Some("add")), // patterns match substrings
+            // Empty-like values
+            ("network:sockaddr", Pending, Some("<NULL>")),
+            ("network:sockaddr", Null, Some("<NULL>")),
+            ("bool", Pending, Some("true")),
+            ("bool", Null, Some("true")),
+            // No decoder
+            ("public", Str("x"), None),
+            ("private, sensitive", I64(1), None),
+            ("bool", Private { raw_item_type: 0x01 }, None),
+            ("public, location:escape_only", Str("x"), None),
+            ("signpost.description:begin_time", I64(1), None),
+            // BOOL
+            ("BOOL", I64(0), Some("NO")),
+            ("BOOL", U64(0), Some("NO")),
+            ("BOOL", Bytes(&[1, 0, 0, 0]), Some("YES")),
+            ("BOOL", Str("2"), Some("YES")),
+            ("BOOL", Str("abc"), Some("YES")),
+            ("BOOL", Empty, Some("YES")),
+            // bool
+            ("bool", I64(1), Some("true")),
+            ("bool", U64(1), Some("true")),
+            ("bool", Bytes(&[1, 0, 0, 0]), Some("true")),
+            ("bool", Str("2"), Some("true")),
+            ("bool", Str("abc"), Some("true")),
+            ("bool", Empty, Some("true")),
+            // darwin.errno
+            ("darwin.errno", I64(1), Some("Operation not permitted")),
+            ("darwin.errno", U64(1), Some("Operation not permitted")),
+            ("darwin.errno", Bytes(&[1, 0, 0, 0]), Some("Unknown errno: AQAAAA==")),
+            ("darwin.errno", Str("2"), Some("No such file or directory")),
+            ("darwin.errno", Str("abc"), Some("Unknown errno: abc")),
+            ("darwin.errno", Empty, Some("Unknown errno: ")),
+            // mach.errno
+            ("mach.errno", I64(268435459), Some("(ipc/send) invalid destination port")),
+            ("mach.errno", U64(268435459), Some("(ipc/send) invalid destination port")),
+            ("mach.errno", Bytes(&[1, 0, 0, 0]), Some("Unknown mach errno: AQAAAA==")),
+            ("mach.errno", Str("2"), Some("Unknown mach errno: 2")),
+            ("mach.errno", Str("abc"), Some("Unknown mach errno: abc")),
+            ("mach.errno", Empty, Some("Unknown mach errno: ")),
+            // errno
+            ("errno", I64(2), Some("No such file or directory")),
+            ("errno", U64(2), Some("No such file or directory")),
+            ("errno", Bytes(&[1, 0, 0, 0]), Some("Unknown errno: AQAAAA==")),
+            ("errno", Str("2"), Some("No such file or directory")),
+            ("errno", Str("abc"), Some("Unknown errno: abc")),
+            ("errno", Empty, Some("Unknown errno: ")),
+            // darwin.mode
+            ("darwin.mode", I64(448), Some("-r--r-----")),
+            ("darwin.mode", U64(448), Some("-r--r-----")),
+            ("darwin.mode", Bytes(&[1, 0, 0, 0]), Some("----------")),
+            ("darwin.mode", Str("2"), Some("--w-------")),
+            ("darwin.mode", Str("abc"), Some("----------")),
+            ("darwin.mode", Empty, Some("----------")),
+            // odtypes:ODError
+            ("odtypes:ODError", I64(2), Some("Not Found")),
+            ("odtypes:ODError", U64(2), Some("Not Found")),
+            ("odtypes:ODError", Bytes(&[1, 0, 0, 0]), Some("Unknown open directory error code: AQAAAA==")),
+            ("odtypes:ODError", Str("2"), Some("Not Found")),
+            ("odtypes:ODError", Str("abc"), Some("Unknown open directory error code: abc")),
+            ("odtypes:ODError", Empty, Some("Unknown open directory error code: ")),
+            // odtypes:mbridtype
+            ("odtypes:mbridtype", I64(6), Some("UUID")),
+            ("odtypes:mbridtype", U64(6), Some("UUID")),
+            ("odtypes:mbridtype", Bytes(&[1, 0, 0, 0]), Some("AQAAAA==")),
+            ("odtypes:mbridtype", Str("2"), Some("2")),
+            ("odtypes:mbridtype", Str("abc"), Some("abc")),
+            ("odtypes:mbridtype", Empty, Some("")),
+            // location:CLClientAuthorizationStatus
+            ("location:CLClientAuthorizationStatus", I64(2), Some("Denied")),
+            ("location:CLClientAuthorizationStatus", U64(2), Some("Denied")),
+            ("location:CLClientAuthorizationStatus", Bytes(&[1, 0, 0, 0]), Some("Unknown Core Location client authorization status")),
+            ("location:CLClientAuthorizationStatus", Str("2"), Some("Denied")),
+            ("location:CLClientAuthorizationStatus", Str("abc"), Some("Unknown Core Location client authorization status")),
+            ("location:CLClientAuthorizationStatus", Empty, Some("Unknown Core Location client authorization status")),
+            // location:CLDaemonStatus_Type::Reachability
+            ("location:CLDaemonStatus_Type::Reachability", I64(2), Some("Reachability Large")),
+            ("location:CLDaemonStatus_Type::Reachability", U64(2), Some("Reachability Large")),
+            ("location:CLDaemonStatus_Type::Reachability", Bytes(&[1, 0, 0, 0]), Some("Unknown Core Location daemon status type")),
+            ("location:CLDaemonStatus_Type::Reachability", Str("2"), Some("Reachability Large")),
+            ("location:CLDaemonStatus_Type::Reachability", Str("abc"), Some("Unknown Core Location daemon status type")),
+            ("location:CLDaemonStatus_Type::Reachability", Empty, Some("Unknown Core Location daemon status type")),
+            // location:CLSubHarvesterIdentifier
+            ("location:CLSubHarvesterIdentifier", I64(11), Some("\"Avenger\"")),
+            ("location:CLSubHarvesterIdentifier", U64(11), Some("\"Avenger\"")),
+            ("location:CLSubHarvesterIdentifier", Bytes(&[1, 0, 0, 0]), Some("Unknown Core Location subhaverster identifier type")),
+            ("location:CLSubHarvesterIdentifier", Str("2"), Some("\"Wifi\"")),
+            ("location:CLSubHarvesterIdentifier", Str("abc"), Some("Unknown Core Location subhaverster identifier type")),
+            ("location:CLSubHarvesterIdentifier", Empty, Some("Unknown Core Location subhaverster identifier type")),
+            // location:IOMessage
+            ("location:IOMessage", I64(3758097008), Some("CanSystemSleep")),
+            ("location:IOMessage", U64(3758097008), Some("CanSystemSleep")),
+            ("location:IOMessage", Bytes(&[1, 0, 0, 0]), Some("Unknown IO Message")),
+            ("location:IOMessage", Str("2"), Some("Unknown IO Message")),
+            ("location:IOMessage", Str("abc"), Some("Unknown IO Message")),
+            ("location:IOMessage", Empty, Some("Unknown IO Message")),
+            // time_t
+            ("time_t", I64(1787468400), Some("2026-08-23T07:00:00Z")),
+            ("time_t", U64(1787468400), Some("2026-08-23T07:00:00Z")),
+            ("time_t", Bytes(&[1, 0, 0, 0]), Some("Failed to parse timestamp")),
+            ("time_t", Str("2"), Some("1970-01-01T00:00:02Z")),
+            ("time_t", Str("abc"), Some("Failed to parse timestamp")),
+            ("time_t", Empty, Some("Failed to parse timestamp")),
+            // mdns:dns.idflags
+            ("mdns:dns.idflags", I64(3199009024), Some("id: 0xBEAD, flags: 0x100 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 0, \n    Response Code: No Error")),
+            ("mdns:dns.idflags", U64(3199009024), Some("id: 0xBEAD, flags: 0x100 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 0, \n    Response Code: No Error")),
+            ("mdns:dns.idflags", Bytes(&[1, 0, 0, 0]), Some("Failed to convert ID Flags to int")),
+            ("mdns:dns.idflags", Str("2"), Some("id: 0x0, flags: 0x2 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 0, \n    Recursion Available: 0, \n    Response Code: Server Failure")),
+            ("mdns:dns.idflags", Str("abc"), Some("Failed to convert ID Flags to int")),
+            ("mdns:dns.idflags", Empty, Some("Failed to convert ID Flags to int")),
+            // mdns:rrtype
+            ("mdns:rrtype", I64(1), Some("A")),
+            ("mdns:rrtype", U64(1), Some("A")),
+            ("mdns:rrtype", Bytes(&[1, 0, 0, 0]), Some("Unknown DNS Resource Record Type")),
+            ("mdns:rrtype", Str("2"), Some("NS")),
+            ("mdns:rrtype", Str("abc"), Some("Unknown DNS Resource Record Type")),
+            ("mdns:rrtype", Empty, Some("Unknown DNS Resource Record Type")),
+            // mdns:nreason
+            ("mdns:nreason", I64(1), Some("no-data")),
+            ("mdns:nreason", U64(1), Some("no-data")),
+            ("mdns:nreason", Bytes(&[1, 0, 0, 0]), Some("Unknown DNS Reason")),
+            ("mdns:nreason", Str("2"), Some("nxdomain")),
+            ("mdns:nreason", Str("abc"), Some("Unknown DNS Reason")),
+            ("mdns:nreason", Empty, Some("Unknown DNS Reason")),
+            // mdns:protocol
+            ("mdns:protocol", I64(1), Some("UDP")),
+            ("mdns:protocol", U64(1), Some("UDP")),
+            ("mdns:protocol", Bytes(&[1, 0, 0, 0]), Some("Unknown DNS Protocol")),
+            ("mdns:protocol", Str("2"), Some("TCP")),
+            ("mdns:protocol", Str("abc"), Some("Unknown DNS Protocol")),
+            ("mdns:protocol", Empty, Some("Unknown DNS Protocol")),
+            // mdns:dns.counts
+            ("mdns:dns.counts", I64(281474976710656), Some("Question Count: 1, Answer Record Count: 0, Authority Record Count: 0, Additional Record Count: 0")),
+            ("mdns:dns.counts", U64(281474976710656), Some("Question Count: 1, Answer Record Count: 0, Authority Record Count: 0, Additional Record Count: 0")),
+            ("mdns:dns.counts", Bytes(&[1, 0, 0, 0]), Some("Failed to convert counts to int")),
+            ("mdns:dns.counts", Str("2"), Some("Question Count: 0, Answer Record Count: 0, Authority Record Count: 0, Additional Record Count: 2")),
+            ("mdns:dns.counts", Str("abc"), Some("Failed to convert counts to int")),
+            ("mdns:dns.counts", Empty, Some("Failed to convert counts to int")),
+            // mdns:addrmv
+            ("mdns:addrmv", I64(1), Some("add")),
+            ("mdns:addrmv", U64(1), Some("add")),
+            ("mdns:addrmv", Bytes(&[1, 0, 0, 0]), Some("rmv")),
+            ("mdns:addrmv", Str("2"), Some("rmv")),
+            ("mdns:addrmv", Str("abc"), Some("rmv")),
+            ("mdns:addrmv", Empty, Some("rmv")),
+            // mdns:yesno
+            ("mdns:yesno", I64(0), Some("no")),
+            ("mdns:yesno", U64(0), Some("no")),
+            ("mdns:yesno", Bytes(&[1, 0, 0, 0]), Some("yes")),
+            ("mdns:yesno", Str("2"), Some("yes")),
+            ("mdns:yesno", Str("abc"), Some("yes")),
+            ("mdns:yesno", Empty, Some("yes")),
+            // mdns:acceptable
+            ("mdns:acceptable", I64(1), Some("acceptable")),
+            ("mdns:acceptable", U64(1), Some("acceptable")),
+            ("mdns:acceptable", Bytes(&[1, 0, 0, 0]), Some("acceptable")),
+            ("mdns:acceptable", Str("2"), Some("acceptable")),
+            ("mdns:acceptable", Str("abc"), Some("acceptable")),
+            ("mdns:acceptable", Empty, Some("acceptable")),
+            // mdns:gaiopts
+            ("mdns:gaiopts", I64(8), Some("0x8 {use-failover}")),
+            ("mdns:gaiopts", U64(8), Some("0x8 {use-failover}")),
+            ("mdns:gaiopts", Bytes(&[1, 0, 0, 0]), Some("Unknown DNS getaddrinfo options")),
+            ("mdns:gaiopts", Str("2"), Some("Unknown DNS getaddrinfo options")),
+            ("mdns:gaiopts", Str("abc"), Some("Unknown DNS getaddrinfo options")),
+            ("mdns:gaiopts", Empty, Some("Unknown DNS getaddrinfo options")),
+            // uuid_t
+            ("uuid_t", Bytes(&[156, 93, 34, 50, 145, 83, 79, 180, 173, 145, 222, 119, 243, 59, 208, 47]), Some("9C5D223291534FB4AD91DE77F33BD02F")),
+            ("uuid_t", I64(2), Some("Failed to base64 decode uuid data")),
+            ("uuid_t", Str("abc"), Some("Failed to base64 decode uuid data")),
+            ("uuid_t", Empty, Some("Failed to parse uuid from decoded data")),
+            // odtypes:mbr_details
+            ("odtypes:mbr_details", Bytes(&[35, 254, 255, 255, 255, 47, 76, 111, 99, 97, 108, 47, 68, 101, 102, 97, 117, 108, 116, 0]), Some("user: -2@/Local/Default")),
+            ("odtypes:mbr_details", I64(2), Some("Failed to base64 decode open directory member details data")),
+            ("odtypes:mbr_details", Str("abc"), Some("Failed to base64 decode open directory member details data")),
+            ("odtypes:mbr_details", Empty, Some("Failed to get open directory member details")),
+            // odtypes:nt_sid_t
+            ("odtypes:nt_sid_t", Bytes(&[1, 5, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0, 24, 89, 208, 111, 94, 184, 158, 169, 5, 67, 132, 29, 252, 5, 0, 0]), Some("S-1-5-21-1875925272-2845751390-495207173-1532")),
+            ("odtypes:nt_sid_t", I64(2), Some("Failed to base64 decode open directory SID details data")),
+            ("odtypes:nt_sid_t", Str("abc"), Some("Failed to base64 decode open directory SID details data")),
+            ("odtypes:nt_sid_t", Empty, Some("Failed to get open directory sid details")),
+            // location:SqliteResult
+            ("location:SqliteResult", Bytes(&[0, 0, 0, 0]), Some("SQLITE OK")),
+            ("location:SqliteResult", I64(2), Some("Failed to base64 decode sqlite details")),
+            ("location:SqliteResult", Str("abc"), Some("Failed to base64 decode sqlite details")),
+            ("location:SqliteResult", Empty, Some("Failed to get sqlite error")),
+            // location:_CLClientManagerStateTrackerState
+            ("location:_CLClientManagerStateTrackerState", Bytes(&[0, 0, 0, 0, 0, 0, 0, 0]), Some("{\"locationRestricted\":false, \"locationServicesEnabledStatus\":0}")),
+            ("location:_CLClientManagerStateTrackerState", I64(2), Some("Failed to base64 decode client manager tracker state")),
+            ("location:_CLClientManagerStateTrackerState", Str("abc"), Some("Failed to base64 decode client manager tracker state")),
+            ("location:_CLClientManagerStateTrackerState", Empty, Some("Failed to get client tracker data")),
+            // location:_CLLocationManagerStateTrackerState
+            ("location:_CLLocationManagerStateTrackerState", Bytes(&[0, 0, 0, 0, 0, 0, 240, 191, 0, 0, 0, 0, 0, 0, 89, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 240, 63, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some("{\n            \"distanceFilter\":-1, \n            \"desiredAccuracy\":100, \n            \"updatingLocation\":false, \n            \"requestingLocation\":false, \n            \"requestingRanging\":false, \n            \"updatingRanging\":false,\n            \"updatingHeading\":false,\n            \"headingFilter\":1,\n            \"allowsLocationPrompts\":true,\n            \"allowsAlteredAccessoryLocations\":false,\n            \"dynamicAccuracyReductionEnabled\":false,\n            \"previousAuthorizationStatusValid\":false,\n            \"previousAuthorizationStatus\":0,\n            \"limitsPrecision\":false,\n            \"activityType\":0,\n            \"pausesLocationUpdatesAutomatically\":1,\n            \"paused\":false,\n            \"allowsBackgroundLocationUpdates\":false,\n            \"showsBackgroundLocationIndicator\":false,\n            \"allowsMapCorrection\":true,\n            \"batchingLocation\":false,\n            \"updatingVehicleSpeed\":false,\n            \"updatingVehicleHeading\":false,\n            \"matchInfoEnabled\":false,\n            \"groundAltitudeEnabled\":false,\n            \"fusionInfoEnabled\":false,\n            \"courtesyPromptNeeded\":false,\n            \"isAuthorizedForWidgetUpdates\":false,\n        }")),
+            ("location:_CLLocationManagerStateTrackerState", I64(2), Some("Failed to base64 decode logon manager trackder data")),
+            ("location:_CLLocationManagerStateTrackerState", Str("abc"), Some("Failed to base64 decode logon manager trackder data")),
+            ("location:_CLLocationManagerStateTrackerState", Empty, Some("Failed to get logon manager tracker data")),
+            // network:in6_addr
+            ("network:in6_addr", Bytes(&[255, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 251]), Some("ff02::fb")),
+            ("network:in6_addr", I64(2), Some("Failed to base64 decode ipv6 data")),
+            ("network:in6_addr", Str("abc"), Some("Failed to base64 decode ipv6 data")),
+            ("network:in6_addr", Empty, Some("Failed to get ipv6")),
+            // network:in_addr
+            ("network:in_addr", Bytes(&[224, 0, 0, 251]), Some("224.0.0.251")),
+            ("network:in_addr", I64(2), Some("Failed to base64 decode ipv4 data")),
+            ("network:in_addr", Str("abc"), Some("Failed to base64 decode ipv4 data")),
+            ("network:in_addr", Empty, Some("Failed to get ipv4")),
+            // network:sockaddr
+            ("network:sockaddr", Bytes(&[16, 2, 0, 0, 184, 28, 137, 103, 0, 0, 0, 0, 0, 0, 0, 0]), Some("184.28.137.103")),
+            ("network:sockaddr", I64(2), Some("Failed to bas64 decode sockaddr data")),
+            ("network:sockaddr", Str("abc"), Some("Failed to bas64 decode sockaddr data")),
+            ("network:sockaddr", Empty, Some("<NULL>")),
+            // mdns:dnshdr
+            ("mdns:dnshdr", Bytes(&[0, 0, 129, 128, 0, 1, 0, 1, 0, 0, 0, 0]), Some("Query ID: 0x0, Flags: 0x8180 Opcode: QUERY, \n    Query Type: 1,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 1, \n    Response Code: No Error, Question Count: 1, Answer Record Count: 1, Authority Record Count: 0, Additional Record Count: 0")),
+            ("mdns:dnshdr", I64(2), Some("Failed to base64 decode DNS header details")),
+            ("mdns:dnshdr", Str("abc"), Some("Failed to base64 decode DNS header details")),
+            ("mdns:dnshdr", Empty, Some("Failed to parse DNS header details")),
+            // mdnsresponder:domain_name
+            ("mdnsresponder:domain_name", Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), Some(".gateway.icloud.com")),
+            ("mdnsresponder:domain_name", I64(2), Some("Failed to base64 decode DNS name details")),
+            ("mdnsresponder:domain_name", Str("abc"), Some("Failed to base64 decode DNS name details")),
+            ("mdnsresponder:domain_name", Empty, Some("Cannot extract string. Empty input.")),
+            // mdnsresponder:mac_addr
+            ("mdnsresponder:mac_addr", Bytes(&[0, 0, 0, 0, 0, 0]), Some("00:00:00:00:00:00")),
+            ("mdnsresponder:mac_addr", I64(2), Some("Failed to base64 decode DNS mac address details")),
+            ("mdnsresponder:mac_addr", Str("abc"), Some("Failed to base64 decode DNS mac address details")),
+            ("mdnsresponder:mac_addr", Empty, Some("")),
+            // mdnsresponder:ip_addr
+            ("mdnsresponder:ip_addr", Bytes(&[4, 0, 0, 0, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some("127.0.0.1")),
+            ("mdnsresponder:ip_addr", I64(2), Some("Failed to base64 decode DNS ip address details")),
+            ("mdnsresponder:ip_addr", Str("abc"), Some("Failed to base64 decode DNS ip address details")),
+            ("mdnsresponder:ip_addr", Empty, Some("Failed to parse DNS ip address data")),
+            // mdns:rd.svcb
+            ("mdns:rd.svcb", Bytes(&[0, 1, 0, 128, 0, 0, 35, 104, 116, 116, 112, 115, 58, 47, 47, 100, 111, 104, 46, 100, 110, 115, 46, 97, 112, 112, 108, 101, 46, 99, 111, 109, 47, 100, 110, 115, 45, 113, 117, 101, 114, 121]), Some("https://doh.dns.apple.com/dns-query")),
+            ("mdns:rd.svcb", I64(2), Some("Failed to base64 decode DNS svcb details")),
+            ("mdns:rd.svcb", Str("abc"), Some("Failed to base64 decode DNS svcb details")),
+            ("mdns:rd.svcb", Empty, Some("Failed to parse DNS Service Binding data")),
+        ];
+
+        for &(annotation, value, expected) in cases {
+            let item_type = match value {
+                I64(_) | U64(_) => RawItemKind::Number,
+                Bytes(_) => RawItemKind::Arbitrary,
+                Str(_) => RawItemKind::String,
+                _ => RawItemKind::Object,
+            };
+            let item = RawFirehoseItem {
+                item_type,
+                item_size: 0,
+                value,
+            };
+            assert_eq!(
+                decode_annotation(annotation, &item).as_deref(),
+                expected,
+                "{annotation:?} {value:?}"
+            );
+        }
+    }
+
+    /// `mask.hash` on a `BaseRaw` item returns the bytes as base64, before any decoder.
+    #[test]
+    fn test_decode_annotation_mask_hash() {
+        use RawItemValue::*;
+        #[rustfmt::skip]
+        let cases: &[(&str, RawItemKind, RawItemValue<'static>, Option<&str>)] = &[
+            ("private, mask.hash", RawItemKind::BaseRaw, Bytes(&[1, 2, 3]), Some("AQID")),
+            ("private, mask.hash, mdnsresponder:domain_name", RawItemKind::BaseRaw, Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), Some("B2dhdGV3YXkGaWNsb3VkA2NvbQA=")),
+            ("private, mask.hash, mdnsresponder:domain_name", RawItemKind::Arbitrary, Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), Some(".gateway.icloud.com")),
+            ("private, mask.hash", RawItemKind::BaseRaw, Empty, Some("")),
+        ];
+
+        for &(annotation, item_type, value, expected) in cases {
+            let item = RawFirehoseItem {
+                item_type,
+                item_size: 0,
+                value,
+            };
+            assert_eq!(
+                decode_annotation(annotation, &item).as_deref(),
+                expected,
+                "{annotation:?} {item_type:?} {value:?}"
+            );
+        }
+    }
 }
