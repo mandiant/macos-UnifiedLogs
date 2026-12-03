@@ -334,58 +334,74 @@ impl Decoder {
             )
             .and_then(location_manager_state_tracker_state)
             .map(Decoded::LocationTrackerState),
-            // Not migrated yet: decode the value string, as before.
-            legacy => {
-                let value_str = legacy_string(value);
-                write_result(out, legacy.decode(&value_str));
-                return;
-            }
+            Self::DnsRecordType => code(value, "dns records", "Unknown DNS Resource Record Type")
+                .and_then(dns_records)
+                .map(Decoded::DnsRecordType),
+            Self::DnsReason => code(value, "dns reason", "Unknown DNS Reason")
+                .and_then(dns_reason)
+                .map(Decoded::DnsReason),
+            Self::DnsProtocol => code(value, "dns protocol", "Unknown DNS Protocol")
+                .and_then(dns_protocol)
+                .map(Decoded::DnsProtocol),
+            Self::DnsGetAddrInfoOpts => code(
+                value,
+                "dns getaddrinfo opts",
+                "Unknown DNS getaddrinfo options",
+            )
+            .and_then(dns_getaddrinfo_opts)
+            .map(Decoded::DnsGetAddrInfoOpts),
+            Self::DnsIdFlags => number(value, "dns id flags", "Failed to convert ID Flags to int")
+                .and_then(dns_idflags)
+                .map(Decoded::DnsIdFlags),
+            Self::DnsCounts => number(value, "dns counts", "Failed to convert counts to int")
+                .and_then(dns_counts)
+                .map(Decoded::DnsCounts),
+            Self::DnsAddRmv => Ok(Decoded::DnsAddRmv(
+                integer(value).map_or(DnsAddRmv::Rmv, dns_addrmv),
+            )),
+            Self::DnsYesNo => Ok(Decoded::DnsYesNo(
+                integer(value).map_or(DnsYesNo::Yes, dns_yes_no),
+            )),
+            Self::DnsAcceptable => Ok(Decoded::DnsAcceptable(
+                integer(value).map_or(DnsAcceptable::Acceptable, dns_acceptable),
+            )),
+            Self::DnsHeader => bytes(
+                value,
+                "dns header",
+                "Failed to base64 decode DNS header details",
+            )
+            .and_then(parse_dns_header)
+            .map(Decoded::DnsHeader),
+            Self::DnsDomainName => bytes(
+                value,
+                "dns domain name",
+                "Failed to base64 decode DNS name details",
+            )
+            .and_then(get_domain_name)
+            .map(Decoded::DnsDomainName),
+            Self::DnsMacAddr => bytes(
+                value,
+                "dns mac address",
+                "Failed to base64 decode DNS mac address details",
+            )
+            .and_then(get_dns_mac_addr)
+            .map(Decoded::DnsMacAddr),
+            Self::DnsIpAddr => bytes(
+                value,
+                "dns ip address",
+                "Failed to base64 decode DNS ip address details",
+            )
+            .and_then(dns_ip_addr)
+            .map(Decoded::IpAddr),
+            Self::DnsSvcbRecord => bytes(
+                value,
+                "dns service binding",
+                "Failed to base64 decode DNS svcb details",
+            )
+            .and_then(get_service_binding)
+            .map(Decoded::DnsSvcbRecord),
         };
         write_result(out, result);
-    }
-
-    /// Decode `value`, the value string of an annotated item.
-    fn decode(self, value: &str) -> Result<Decoded, DecoderError<'_>> {
-        let decoded = match self {
-            Self::UpBool
-            | Self::LoBool
-            | Self::Errno
-            | Self::MachErrno
-            | Self::Permission
-            | Self::Uuid
-            | Self::Ipv6
-            | Self::Ipv4
-            | Self::Sockaddr
-            | Self::Time
-            | Self::OdError
-            | Self::MemberIdType
-            | Self::MemberDetails
-            | Self::SidDetails
-            | Self::ClientAuthorizationStatus
-            | Self::DaemonStatusType
-            | Self::SubharvesterIdentifier
-            | Self::IoMessage
-            | Self::SqliteError
-            | Self::ClientManagerStateTrackerState
-            | Self::LocationManagerStateTrackerState => {
-                unreachable!("decoded from the raw value in `write`")
-            }
-            Self::DnsIdFlags => Decoded::DnsIdFlags(dns_idflags(value)?),
-            Self::DnsHeader => Decoded::DnsHeader(parse_dns_header(value)?),
-            Self::DnsRecordType => Decoded::DnsRecordType(dns_records(value)?),
-            Self::DnsReason => Decoded::DnsReason(dns_reason(value)?),
-            Self::DnsProtocol => Decoded::DnsProtocol(dns_protocol(value)?),
-            Self::DnsCounts => Decoded::DnsCounts(dns_counts(value)?),
-            Self::DnsAddRmv => Decoded::DnsAddRmv(dns_addrmv(value)),
-            Self::DnsYesNo => Decoded::DnsYesNo(dns_yes_no(value)),
-            Self::DnsAcceptable => Decoded::DnsAcceptable(dns_acceptable(value)),
-            Self::DnsGetAddrInfoOpts => Decoded::DnsGetAddrInfoOpts(dns_getaddrinfo_opts(value)?),
-            Self::DnsDomainName => Decoded::DnsDomainName(get_domain_name(value)?),
-            Self::DnsMacAddr => Decoded::DnsMacAddr(get_dns_mac_addr(value)?),
-            Self::DnsIpAddr => Decoded::IpAddr(dns_ip_addr(value)?),
-            Self::DnsSvcbRecord => Decoded::DnsSvcbRecord(get_service_binding(value)?),
-        };
-        Ok(decoded)
     }
 }
 

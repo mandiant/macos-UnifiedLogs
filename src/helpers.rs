@@ -5,7 +5,6 @@
 // is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and limitations under the License.
 
-use base64::DecodeError;
 use base64::{Engine, engine::general_purpose};
 use nom::error::ErrorKind;
 use nom::{
@@ -96,11 +95,6 @@ pub(crate) fn utf8_str_from_cstring(input: &[u8]) -> nom::IResult<&[u8], &str> {
     let (input, (str_part, _)) = tup.parse(input)?;
     let str_part = utf8_str(str_part);
     Ok((input, str_part))
-}
-
-/// Base64 decode data using the STANDARD engine (alphabet along with "+" and "/")
-pub(crate) fn decode_standard(data: &str) -> Result<Vec<u8>, DecodeError> {
-    general_purpose::STANDARD.decode(data)
 }
 
 /// Base64 encode data using the STANDARD engine (alphabet along with "+" and "/")
@@ -540,27 +534,9 @@ pub mod tests {
         use super::*;
 
         #[test]
-        fn round_trip() {
-            for data in [&b""[..], b"a", b"ab", b"abc", &[0u8, 0xff, 0x80, 0x7f]] {
-                let encoded = encode_standard(data);
-                assert_eq!(decode_standard(&encoded).unwrap(), data, "{data:?}");
-            }
-        }
-
-        #[test]
         fn standard_alphabet_and_padding() {
             assert_eq!(encode_standard(b"hello"), "aGVsbG8=");
             assert_eq!(encode_standard(&[0xfb, 0xff]), "+/8=");
-            assert_eq!(decode_standard("aGVsbG8=").unwrap(), b"hello");
-        }
-
-        #[test]
-        fn rejects_garbage() {
-            assert!(decode_standard("!!!!").is_err());
-            // URL-safe alphabet is not accepted by the STANDARD engine.
-            assert!(decode_standard("-_8=").is_err());
-            // Missing padding is rejected.
-            assert!(decode_standard("YQ").is_err());
         }
     }
 
