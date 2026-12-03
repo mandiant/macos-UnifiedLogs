@@ -25,36 +25,49 @@ use std::fmt::Write;
 
 /// Decode an Apple-annotated log value (e.g. `%{network:in_addr}d`, `%{uuid_t}s`).
 ///
-/// Converts the raw item value to a string, then dispatches to the appropriate
-/// decoder based on the annotation. Returns `None` if the annotation is not
-/// recognized or the decoder fails — the caller falls back to normal formatting.
-fn decode_annotation(annotation: &str, item: &RawFirehoseItem<'_>) -> Option<String> {
+/// Writes the decoded value (or the decoder's error) to `out` and returns `true`.
+/// Returns `false` without writing if no decoder applies: the caller then formats the
+/// value normally.
+fn decode_annotation(out: &mut String, annotation: &str, item: &RawFirehoseItem<'_>) -> bool {
     if !crate::decoders::decoder::should_be_decoded(annotation) {
-        return None;
+        return false;
     }
 
-    let value_str: String = match &item.value {
+    // Replicate check_objects: mask.hash + BaseRaw (0xf2) → return base64 as-is,
+    // bypassing all decoders and formatting (matches old pipeline behavior).
+    if annotation.contains("mask.hash") && item.item_type == RawItemKind::BaseRaw {
+        let Some(value_str) = value_string(item) else {
+            return false;
+        };
+        out.push_str(&value_str);
+        return true;
+    }
+
+    let Some(decoder) = crate::decoders::decoder::find_decoder(annotation) else {
+        return false;
+    };
+    let Some(value_str) = value_string(item) else {
+        return false;
+    };
+    let _ = match decoder.decode(&value_str) {
+        Ok(decoded) => write!(out, "{decoded}"),
+        Err(err) => write!(out, "{err}"),
+    };
+    true
+}
+
+/// The item value as the string the decoders take. `None` for private values.
+fn value_string(item: &RawFirehoseItem<'_>) -> Option<String> {
+    let value_str = match &item.value {
         RawItemValue::I64(n) => n.to_string(),
         RawItemValue::U64(n) => n.to_string(),
         RawItemValue::Str(s) => (*s).to_string(),
         RawItemValue::Bytes(b) => base64::engine::general_purpose::STANDARD.encode(b),
         RawItemValue::Private { .. } => return None,
-        // Old pipeline calls decoders with empty string for size-0 items. Most decoders will fail
-        // on empty input and we'll return None below, matching the fallthrough behavior.
+        // Old pipeline calls decoders with an empty string for size-0 items.
         RawItemValue::Empty | RawItemValue::Pending | RawItemValue::Null => String::new(),
     };
-
-    // Replicate check_objects: mask.hash + BaseRaw (0xf2) → return base64 as-is,
-    // bypassing all decoders and formatting (matches old pipeline behavior).
-    if annotation.contains("mask.hash") && item.item_type == RawItemKind::BaseRaw {
-        return Some(value_str);
-    }
-
-    match crate::decoders::decoder::to_decoded_value(annotation, &value_str) {
-        Ok(Some(decoded)) => Some(decoded.to_string()),
-        Err(err) => Some(err.to_string()),
-        _ => None,
-    }
+    Some(value_str)
 }
 
 // ---------------------------------------------------------------------------
@@ -893,8 +906,7 @@ fn format_annotated_item(
     }
 
     // Try apple decoder
-    if let Some(decoded) = decode_annotation(annotation, item) {
-        result.push_str(&decoded);
+    if decode_annotation(result, annotation, item) {
         *item_index += 1;
         return;
     }
@@ -1212,6 +1224,12 @@ mod tests {
         );
     }
 
+    /// `decode_annotation` output as a string, `None` when no decoder applies.
+    fn decoded(annotation: &str, item: &RawFirehoseItem<'_>) -> Option<String> {
+        let mut out = String::new();
+        decode_annotation(&mut out, annotation, item).then_some(out)
+    }
+
     /// Pins what `decode_annotation` returns for each annotation and raw value.
     ///
     /// Each decoder gets its real value type first (from the test logarchives), then values
@@ -1479,7 +1497,7 @@ mod tests {
                 value,
             };
             assert_eq!(
-                decode_annotation(annotation, &item).as_deref(),
+                decoded(annotation, &item).as_deref(),
                 expected,
                 "{annotation:?} {value:?}"
             );
@@ -1505,7 +1523,7 @@ mod tests {
                 value,
             };
             assert_eq!(
-                decode_annotation(annotation, &item).as_deref(),
+                decoded(annotation, &item).as_deref(),
                 expected,
                 "{annotation:?} {item_type:?} {value:?}"
             );
