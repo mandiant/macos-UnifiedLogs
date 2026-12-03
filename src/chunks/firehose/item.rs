@@ -617,6 +617,24 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_truncated_data_keeps_pending() -> anyhow::Result<()> {
+        let items_data: &[u8] = &[
+            0, 2, // unknown_item=0, number_items=2
+            32, 4, 0, 0, 3, 0, // item 0: type=0x20(String), size=4, offset=0, str_size=3
+            32, 4, 3, 0, 2, 0, // item 1: type=0x20(String), size=4, offset=3, str_size=2
+            b'a', b'b', 0, // string data for item 0 only: data section ends here
+        ];
+
+        let (remaining, result) = parse_items_data(items_data, FirehoseFlags::empty()).unwrap();
+
+        assert_eq!(result.items.len(), 2);
+        assert_eq!(result.items[0].value, RawItemValue::Str("ab"));
+        assert_eq!(result.items[1].value, RawItemValue::Pending);
+        assert!(remaining.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn test_parse_activity_items_empty() -> anyhow::Result<()> {
         // Activity entries from the test data have empty items_data.
         let items_data: &[u8] = &[];

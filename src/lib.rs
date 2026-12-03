@@ -103,7 +103,10 @@ pub mod uuidtext;
 /// Byte offset within the data being parsed.
 pub type Offset = usize;
 
-// Faster hash
+// Fast hasher
+// Keys come from parsed files, which can be crafted:
+// so the hasher must be randomly seeded to resist collision attacks (HashDoS).
+// Never use an unseeded hasher such as FxHash here.
 use rapidhash::fast::RandomState;
 /// `std` hash map with the crate's [`RandomState`].
 pub type HashMap<K, V> = std::collections::HashMap<K, V, RandomState>;

@@ -194,6 +194,8 @@ pub struct LogEntry<'a, 'b> {
     /// When `format_string` is None, its text replaces `<missing format string>`.
     pub format_string_error: Option<FormatStringError>,
     /// Text of `format_string_error`, rendered on first use.
+    /// Most entries never need it, so it is not built at parse time.
+    /// It is cached because [`Self::raw_message`] returns a `&str` that must live as long as the entry.
     pub(crate) format_string_error_text: OnceCell<String>,
 }
 
