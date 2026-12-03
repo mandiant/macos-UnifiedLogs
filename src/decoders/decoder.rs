@@ -289,6 +289,51 @@ impl Decoder {
             )
             .and_then(sid_details)
             .map(Decoded::SidDetails),
+            Self::ClientAuthorizationStatus => code(
+                value,
+                "client authorization status",
+                "Unknown Core Location client authorization status",
+            )
+            .and_then(client_authorization_status)
+            .map(Decoded::ClientAuthorizationStatus),
+            Self::DaemonStatusType => code(
+                value,
+                "daemon status type",
+                "Unknown Core Location daemon status type",
+            )
+            .and_then(daemon_status_type)
+            .map(Decoded::DaemonStatusType),
+            Self::SubharvesterIdentifier => code(
+                value,
+                "subharvester identifier",
+                "Unknown Core Location subhaverster identifier type",
+            )
+            .and_then(subharvester_identifier)
+            .map(Decoded::SubharvesterIdentifier),
+            Self::IoMessage => code(value, "io message", "Unknown IO Message")
+                .and_then(io_message)
+                .map(Decoded::IoMessage),
+            Self::SqliteError => bytes(
+                value,
+                "sqlite location",
+                "Failed to base64 decode sqlite details",
+            )
+            .and_then(sqlite_location)
+            .map(Decoded::SqliteError),
+            Self::ClientManagerStateTrackerState => bytes(
+                value,
+                "client manager state tracker state",
+                "Failed to base64 decode client manager tracker state",
+            )
+            .and_then(client_manager_state_tracker_state)
+            .map(Decoded::LocationStateTrackerData),
+            Self::LocationManagerStateTrackerState => bytes(
+                value,
+                "location manager state tracker state",
+                "Failed to base64 decode logon manager trackder data",
+            )
+            .and_then(location_manager_state_tracker_state)
+            .map(Decoded::LocationTrackerState),
             // Not migrated yet: decode the value string, as before.
             legacy => {
                 let value_str = legacy_string(value);
@@ -315,20 +360,15 @@ impl Decoder {
             | Self::OdError
             | Self::MemberIdType
             | Self::MemberDetails
-            | Self::SidDetails => unreachable!("decoded from the raw value in `write`"),
-            Self::ClientAuthorizationStatus => {
-                Decoded::ClientAuthorizationStatus(client_authorization_status(value)?)
-            }
-            Self::DaemonStatusType => Decoded::DaemonStatusType(daemon_status_type(value)?),
-            Self::SubharvesterIdentifier => {
-                Decoded::SubharvesterIdentifier(subharvester_identifier(value)?)
-            }
-            Self::SqliteError => Decoded::SqliteError(sqlite_location(value)?),
-            Self::ClientManagerStateTrackerState => {
-                Decoded::LocationStateTrackerData(client_manager_state_tracker_state(value)?)
-            }
-            Self::LocationManagerStateTrackerState => {
-                Decoded::LocationTrackerState(location_manager_state_tracker_state(value)?)
+            | Self::SidDetails
+            | Self::ClientAuthorizationStatus
+            | Self::DaemonStatusType
+            | Self::SubharvesterIdentifier
+            | Self::IoMessage
+            | Self::SqliteError
+            | Self::ClientManagerStateTrackerState
+            | Self::LocationManagerStateTrackerState => {
+                unreachable!("decoded from the raw value in `write`")
             }
             Self::DnsIdFlags => Decoded::DnsIdFlags(dns_idflags(value)?),
             Self::DnsHeader => Decoded::DnsHeader(parse_dns_header(value)?),
@@ -339,7 +379,6 @@ impl Decoder {
             Self::DnsAddRmv => Decoded::DnsAddRmv(dns_addrmv(value)),
             Self::DnsYesNo => Decoded::DnsYesNo(dns_yes_no(value)),
             Self::DnsAcceptable => Decoded::DnsAcceptable(dns_acceptable(value)),
-            Self::IoMessage => Decoded::IoMessage(io_message(value)?),
             Self::DnsGetAddrInfoOpts => Decoded::DnsGetAddrInfoOpts(dns_getaddrinfo_opts(value)?),
             Self::DnsDomainName => Decoded::DnsDomainName(get_domain_name(value)?),
             Self::DnsMacAddr => Decoded::DnsMacAddr(get_dns_mac_addr(value)?),
@@ -391,6 +430,22 @@ fn integer(value: &RawItemValue<'_>) -> Result<i64, String> {
         | RawItemValue::Null
         | RawItemValue::Private { .. } => Err(legacy_string(value)),
     }
+}
+
+/// The value as an integer code, for the decoders that reject unknown codes.
+///
+/// Same rule as [`integer`]; a value that is not an integer is an unknown code: returns
+/// `message` from `parser_name`, as the decoder does for codes it does not know.
+fn code(
+    value: &RawItemValue<'_>,
+    parser_name: &'static str,
+    message: &'static str,
+) -> Result<i64, DecoderError<'static>> {
+    integer(value).map_err(|_| DecoderError::Parse {
+        input: &[],
+        parser_name,
+        message,
+    })
 }
 
 /// The value as a number of type `T`, for the decoders that parsed the value string.
