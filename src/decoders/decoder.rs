@@ -253,6 +253,9 @@ impl Decoder {
                 integer(value).map_or_else(MachErrno::Unknown, mach_codes),
             )),
             Self::Permission => Ok(integer(value).map_or(Decoded::Permission(0, 0, 0), permission)),
+            Self::Uuid => bytes(value, "parse uuid", "Failed to base64 decode uuid data")
+                .and_then(parse_uuid)
+                .map(Decoded::Uuid),
             // Not migrated yet: decode the value string, as before.
             legacy => {
                 let value_str = legacy_string(value);
@@ -266,10 +269,12 @@ impl Decoder {
     /// Decode `value`, the value string of an annotated item.
     fn decode(self, value: &str) -> Result<Decoded, DecoderError<'_>> {
         let decoded = match self {
-            Self::UpBool | Self::LoBool | Self::Errno | Self::MachErrno | Self::Permission => {
-                unreachable!("decoded from the raw value in `write`")
-            }
-            Self::Uuid => Decoded::Uuid(parse_uuid(value)?),
+            Self::UpBool
+            | Self::LoBool
+            | Self::Errno
+            | Self::MachErrno
+            | Self::Permission
+            | Self::Uuid => unreachable!("decoded from the raw value in `write`"),
             Self::OdError => Decoded::OdError(errors(value)),
             Self::MemberIdType => Decoded::MemberIdType(member_id_type(value)),
             Self::MemberDetails => Decoded::MemberDetails(member_details(value)?),
@@ -352,6 +357,29 @@ fn integer(value: &RawItemValue<'_>) -> Result<i64, String> {
         | RawItemValue::Pending
         | RawItemValue::Null
         | RawItemValue::Private { .. } => Err(legacy_string(value)),
+    }
+}
+
+/// The value as bytes, for the bytes decoders. An empty value is zero bytes.
+///
+/// These decoders base64-decoded the value string: for an integer or a string, returns
+/// the error they gave when that failed, `message` from `parser_name`.
+fn bytes<'a>(
+    value: &RawItemValue<'a>,
+    parser_name: &'static str,
+    message: &'static str,
+) -> Result<&'a [u8], DecoderError<'a>> {
+    match value {
+        RawItemValue::Bytes(bytes) => Ok(bytes),
+        RawItemValue::Empty | RawItemValue::Pending | RawItemValue::Null => Ok(&[]),
+        RawItemValue::I64(_)
+        | RawItemValue::U64(_)
+        | RawItemValue::Str(_)
+        | RawItemValue::Private { .. } => Err(DecoderError::Parse {
+            input: &[],
+            parser_name,
+            message,
+        }),
     }
 }
 
