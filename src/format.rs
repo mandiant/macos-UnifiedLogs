@@ -32,42 +32,24 @@ fn decode_annotation(out: &mut String, annotation: &str, item: &RawFirehoseItem<
     if !crate::decoders::decoder::should_be_decoded(annotation) {
         return false;
     }
+    if matches!(item.value, RawItemValue::Private { .. }) {
+        return false;
+    }
 
     // Replicate check_objects: mask.hash + BaseRaw (0xf2) → return base64 as-is,
     // bypassing all decoders and formatting (matches old pipeline behavior).
     if annotation.contains("mask.hash") && item.item_type == RawItemKind::BaseRaw {
-        let Some(value_str) = value_string(item) else {
-            return false;
-        };
-        out.push_str(&value_str);
+        if let RawItemValue::Bytes(bytes) = item.value {
+            base64::engine::general_purpose::STANDARD.encode_string(bytes, out);
+        }
         return true;
     }
 
     let Some(decoder) = crate::decoders::decoder::find_decoder(annotation) else {
         return false;
     };
-    let Some(value_str) = value_string(item) else {
-        return false;
-    };
-    let _ = match decoder.decode(&value_str) {
-        Ok(decoded) => write!(out, "{decoded}"),
-        Err(err) => write!(out, "{err}"),
-    };
+    decoder.write(out, &item.value);
     true
-}
-
-/// The item value as the string the decoders take. `None` for private values.
-fn value_string(item: &RawFirehoseItem<'_>) -> Option<String> {
-    let value_str = match &item.value {
-        RawItemValue::I64(n) => n.to_string(),
-        RawItemValue::U64(n) => n.to_string(),
-        RawItemValue::Str(s) => (*s).to_string(),
-        RawItemValue::Bytes(b) => base64::engine::general_purpose::STANDARD.encode(b),
-        RawItemValue::Private { .. } => return None,
-        // Old pipeline calls decoders with an empty string for size-0 items.
-        RawItemValue::Empty | RawItemValue::Pending | RawItemValue::Null => String::new(),
-    };
-    Some(value_str)
 }
 
 // ---------------------------------------------------------------------------

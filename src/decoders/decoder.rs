@@ -32,7 +32,9 @@ use super::{
     time::{LocalDateTime, parse_time},
     uuid::parse_uuid,
 };
-use crate::helpers::format_uuid;
+use crate::chunks::firehose::item::RawItemValue;
+use crate::helpers::{encode_standard, format_uuid};
+use std::fmt::Write;
 use uuid::Uuid;
 
 pub enum Decoded {
@@ -239,8 +241,17 @@ pub(crate) fn find_decoder(annotation: &str) -> Option<Decoder> {
 }
 
 impl Decoder {
+    /// Write the decoded `value` (or the decoder's error) to `out`.
+    pub(crate) fn write(self, out: &mut String, value: &RawItemValue<'_>) {
+        let value_str = legacy_string(value);
+        let _ = match self.decode(&value_str) {
+            Ok(decoded) => write!(out, "{decoded}"),
+            Err(err) => write!(out, "{err}"),
+        };
+    }
+
     /// Decode `value`, the value string of an annotated item.
-    pub(crate) fn decode(self, value: &str) -> Result<Decoded, DecoderError<'_>> {
+    fn decode(self, value: &str) -> Result<Decoded, DecoderError<'_>> {
         let decoded = match self {
             Self::UpBool => Decoded::UpBool(value == "0"),
             Self::LoBool => Decoded::LoBool(value == "0"),
@@ -287,5 +298,19 @@ impl Decoder {
             Self::DnsSvcbRecord => Decoded::DnsSvcbRecord(get_service_binding(value)?),
         };
         Ok(decoded)
+    }
+}
+
+/// The value as the string the decoders took before they read raw values: integers in
+/// decimal, bytes in base64, empty values as an empty string.
+fn legacy_string(value: &RawItemValue<'_>) -> String {
+    match value {
+        RawItemValue::I64(n) => n.to_string(),
+        RawItemValue::U64(n) => n.to_string(),
+        RawItemValue::Str(s) => (*s).to_string(),
+        RawItemValue::Bytes(b) => encode_standard(b),
+        // Never reached: `format::decode_annotation` does not decode private values.
+        RawItemValue::Private { .. } => String::new(),
+        RawItemValue::Empty | RawItemValue::Pending | RawItemValue::Null => String::new(),
     }
 }
