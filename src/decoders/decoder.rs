@@ -123,8 +123,7 @@ impl fmt::Display for Decoded {
 /// skip the most common annotations.
 ///
 /// TODO(https://github.com/mandiant/macos-UnifiedLogs/issues/177): this duplicates the
-/// annotation rules of the decoder table, and decoders still take strings instead of
-/// `RawItemValue`s.
+/// annotation rules of the decoder table.
 pub(crate) fn should_be_decoded(annotation: &str) -> bool {
     !annotation
         .split(',')
@@ -431,7 +430,7 @@ fn is_zero(value: &RawItemValue<'_>) -> bool {
 ///
 /// A string counts as an integer only if it is written exactly as one (`"2"`, not `"02"`),
 /// as when these decoders matched value strings. Otherwise, returns the value string
-/// they saw instead (see [`legacy_string`]), which their "unknown" messages quote.
+/// they saw instead, which their "unknown" messages quote.
 fn integer(value: &RawItemValue<'_>) -> Result<i64, String> {
     match value {
         RawItemValue::I64(n) => Ok(*n),
@@ -440,11 +439,12 @@ fn integer(value: &RawItemValue<'_>) -> Result<i64, String> {
             Ok(n) if n.to_string() == *s => Ok(n),
             _ => Err((*s).to_string()),
         },
-        RawItemValue::Bytes(_)
-        | RawItemValue::Empty
+        // Bytes were base64-encoded into the value string.
+        RawItemValue::Bytes(bytes) => Err(encode_standard(bytes)),
+        RawItemValue::Empty
         | RawItemValue::Pending
         | RawItemValue::Null
-        | RawItemValue::Private { .. } => Err(legacy_string(value)),
+        | RawItemValue::Private { .. } => Err(String::new()),
     }
 }
 
@@ -467,7 +467,7 @@ fn code(
 /// The value as a number of type `T`, for the decoders that parsed the value string.
 ///
 /// A string is parsed as before. An integer converts if it fits in `T`, as its value string
-/// parsed. Bytes and empty values did not parse: returns `message` from `parser_name`.
+/// parsed. Otherwise, or for bytes and empty values, returns `message` from `parser_name`.
 fn number<T>(
     value: &RawItemValue<'_>,
     parser_name: &'static str,
@@ -517,19 +517,5 @@ fn bytes<'a>(
             parser_name,
             message,
         }),
-    }
-}
-
-/// The value as the string the decoders took before they read raw values: integers in
-/// decimal, bytes in base64, empty values as an empty string.
-fn legacy_string(value: &RawItemValue<'_>) -> String {
-    match value {
-        RawItemValue::I64(n) => n.to_string(),
-        RawItemValue::U64(n) => n.to_string(),
-        RawItemValue::Str(s) => (*s).to_string(),
-        RawItemValue::Bytes(b) => encode_standard(b),
-        // Never reached: `format::decode_annotation` does not decode private values.
-        RawItemValue::Private { .. } => String::new(),
-        RawItemValue::Empty | RawItemValue::Pending | RawItemValue::Null => String::new(),
     }
 }
