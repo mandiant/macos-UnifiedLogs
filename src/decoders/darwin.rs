@@ -275,122 +275,122 @@ pub enum MachErrno {
 }
 
 /// Convert Darwin errno codes to message
-pub(crate) fn errno_codes(errno: &str) -> Errno {
+pub(crate) fn errno_codes(errno: i64) -> Errno {
     // Found at https://github.com/apple/darwin-xnu/blob/main/bsd/sys/errno.h
     match errno {
-        "0" => Errno::Success,
-        "1" => Errno::OperationNotPermitted,
-        "2" => Errno::NoSuchFileOrDirectory,
-        "3" => Errno::NoSuchProcess,
-        "4" => Errno::InterruptedSystemCall,
-        "5" => Errno::InputOutputError,
-        "6" => Errno::DeviceNotConfigured,
-        "7" => Errno::ArgumentListTooLong,
-        "8" => Errno::ExecFormatError,
-        "9" => Errno::BadFileDescriptor,
-        "10" => Errno::NoChildProcesses,
-        "11" => Errno::ResourceDeadlockAvoided,
-        "12" => Errno::CannotAllocateMemory,
-        "13" => Errno::PermissionDenied,
-        "14" => Errno::BadAddress,
-        "15" => Errno::BlockDeviceRequired,
-        "16" => Errno::DeviceResourceBusy,
-        "17" => Errno::FileExists,
-        "18" => Errno::CrossDeviceLink,
-        "19" => Errno::OperationNotSupportedByDevice,
-        "20" => Errno::NotADirectory,
-        "21" => Errno::IsADirectory,
-        "22" => Errno::InvalidArgument,
-        "23" => Errno::TooManyOpenFilesInSystem,
-        "24" => Errno::TooManyOpenFiles,
-        "25" => Errno::InappropriateIoctlForDevices,
-        "26" => Errno::TextFileBusy,
-        "27" => Errno::FileTooLarge,
-        "28" => Errno::NoSpaceLeftOnDevice,
-        "29" => Errno::IllegalSeek,
-        "30" => Errno::ReadOnlyFilesystem,
-        "31" => Errno::TooManyLink,
-        "32" => Errno::BrokenPipe,
-        "33" => Errno::NumericalArgumentOutOfDomain,
-        "34" => Errno::ResultTooLarge,
-        "35" => Errno::ResourceTemporarilyUnavailableOperationWouldBlock,
-        "36" => Errno::OperationNowInProgress,
-        "37" => Errno::OperationAlreadyInProgress,
-        "38" => Errno::SocketOperationOnNonSocket,
-        "39" => Errno::DestinationAddressRequired,
-        "40" => Errno::MessageTooLong,
-        "41" => Errno::ProtocolWrongTypeForSocket,
-        "42" => Errno::ProtocolNotAvailable,
-        "43" => Errno::ProtocolNotSupported,
-        "44" => Errno::SocketTypeNotSupported,
-        "45" => Errno::OperationNotSupportedOperationNotSupportedOnSocket,
-        "46" => Errno::ProtocolFamilyNotSupported,
-        "47" => Errno::AddressFamilyNotSupportedByProtocolFamily,
-        "48" => Errno::AddressAlreadyInUse,
-        "49" => Errno::CantAssignRequestedAddress,
-        "50" => Errno::NetworkIsDown,
-        "51" => Errno::NetworkIsUnreachable,
-        "52" => Errno::NetworkDroppedConnectionOnReset,
-        "53" => Errno::SoftwareCausedConnectionAbort,
-        "54" => Errno::ConnectionResetByPeer,
-        "55" => Errno::NoBufferSpaceAvailable,
-        "56" => Errno::SocketIsAlreadyConnected,
-        "57" => Errno::SocketIsNotConnected,
-        "58" => Errno::CantSendAfterSocketShutdown,
-        "59" => Errno::TooManyReferencesCantSplice,
-        "60" => Errno::OperationTimedOut,
-        "61" => Errno::ConnectionRefused,
-        "62" => Errno::TooManyLevelsOfSymbolicLinks,
-        "63" => Errno::FileNameTooLong,
-        "64" => Errno::HostIsDown,
-        "65" => Errno::NoRouteToHost,
-        "66" => Errno::DirectoryNotEmpty,
-        "67" => Errno::TooManyProcesses,
-        "68" => Errno::TooManyUsers,
-        "69" => Errno::DiscQuotaExceeded,
-        "70" => Errno::StaleNFSFileHandle,
-        "71" => Errno::TooManyLevelsOfRemoteInPath,
-        "72" => Errno::RPCStructIsBad,
-        "73" => Errno::RPCVersionWrong,
-        "74" => Errno::RPCProgNotAvail,
-        "75" => Errno::ProgramVersionWrong,
-        "76" => Errno::BadProcedureForProgram,
-        "77" => Errno::NoLocksAvailable,
-        "78" => Errno::FunctionNotImplemented,
-        "79" => Errno::InappropriateFileTypeOrFormat,
-        "80" => Errno::AuthenticationError,
-        "81" => Errno::NeedAuthenticator,
-        "82" => Errno::DevicePowerIsOff,
-        "83" => Errno::DeviceErrorEGPaperOut,
-        "84" => Errno::ValueTooLargeToBeStoredInDataType,
-        "85" => Errno::BadExecutable,
-        "86" => Errno::BadCPUTypeInExecutable,
-        "87" => Errno::SharedLibraryVersionMismatch,
-        "88" => Errno::MalformedMachoFile,
-        "89" => Errno::OperationCanceled,
-        "90" => Errno::IdentifierRemoved,
-        "91" => Errno::NoMessageOfDesiredType,
-        "92" => Errno::IllegalByteSequence,
-        "93" => Errno::AttributeNotFound,
-        "94" => Errno::BadMessage,
-        "95" => Errno::Reserved1,
-        "96" => Errno::NoMessageAvailableOnSTREAM,
-        "97" => Errno::Reserved2,
-        "98" => Errno::NoSTREAMResources,
-        "99" => Errno::NotASTREAM,
-        "100" => Errno::ProtocolError,
-        "101" => Errno::STREAMIoctlTimeout,
-        "102" => Errno::OperationNotSupportedOnSocket,
-        "103" => Errno::NoSuchPolicyRegistered,
-        "104" => Errno::StateNotRecoverable,
-        "105" => Errno::PreviousOwnerDied,
-        "106" => Errno::InterfaceOutputQueueIsFullMustBeEqualLargestErrno,
-        "-1" => Errno::RestartSyscall,
-        "-2" => Errno::DontModifyRegsJustReturn,
-        "-5" => Errno::RestartLookupUnderHeavyVnodePressureRecycling,
-        "-6" => Errno::RedDriveOpen,
-        "-7" => Errno::KeepLooking,
-        "-8" => Errno::DataLess,
+        0 => Errno::Success,
+        1 => Errno::OperationNotPermitted,
+        2 => Errno::NoSuchFileOrDirectory,
+        3 => Errno::NoSuchProcess,
+        4 => Errno::InterruptedSystemCall,
+        5 => Errno::InputOutputError,
+        6 => Errno::DeviceNotConfigured,
+        7 => Errno::ArgumentListTooLong,
+        8 => Errno::ExecFormatError,
+        9 => Errno::BadFileDescriptor,
+        10 => Errno::NoChildProcesses,
+        11 => Errno::ResourceDeadlockAvoided,
+        12 => Errno::CannotAllocateMemory,
+        13 => Errno::PermissionDenied,
+        14 => Errno::BadAddress,
+        15 => Errno::BlockDeviceRequired,
+        16 => Errno::DeviceResourceBusy,
+        17 => Errno::FileExists,
+        18 => Errno::CrossDeviceLink,
+        19 => Errno::OperationNotSupportedByDevice,
+        20 => Errno::NotADirectory,
+        21 => Errno::IsADirectory,
+        22 => Errno::InvalidArgument,
+        23 => Errno::TooManyOpenFilesInSystem,
+        24 => Errno::TooManyOpenFiles,
+        25 => Errno::InappropriateIoctlForDevices,
+        26 => Errno::TextFileBusy,
+        27 => Errno::FileTooLarge,
+        28 => Errno::NoSpaceLeftOnDevice,
+        29 => Errno::IllegalSeek,
+        30 => Errno::ReadOnlyFilesystem,
+        31 => Errno::TooManyLink,
+        32 => Errno::BrokenPipe,
+        33 => Errno::NumericalArgumentOutOfDomain,
+        34 => Errno::ResultTooLarge,
+        35 => Errno::ResourceTemporarilyUnavailableOperationWouldBlock,
+        36 => Errno::OperationNowInProgress,
+        37 => Errno::OperationAlreadyInProgress,
+        38 => Errno::SocketOperationOnNonSocket,
+        39 => Errno::DestinationAddressRequired,
+        40 => Errno::MessageTooLong,
+        41 => Errno::ProtocolWrongTypeForSocket,
+        42 => Errno::ProtocolNotAvailable,
+        43 => Errno::ProtocolNotSupported,
+        44 => Errno::SocketTypeNotSupported,
+        45 => Errno::OperationNotSupportedOperationNotSupportedOnSocket,
+        46 => Errno::ProtocolFamilyNotSupported,
+        47 => Errno::AddressFamilyNotSupportedByProtocolFamily,
+        48 => Errno::AddressAlreadyInUse,
+        49 => Errno::CantAssignRequestedAddress,
+        50 => Errno::NetworkIsDown,
+        51 => Errno::NetworkIsUnreachable,
+        52 => Errno::NetworkDroppedConnectionOnReset,
+        53 => Errno::SoftwareCausedConnectionAbort,
+        54 => Errno::ConnectionResetByPeer,
+        55 => Errno::NoBufferSpaceAvailable,
+        56 => Errno::SocketIsAlreadyConnected,
+        57 => Errno::SocketIsNotConnected,
+        58 => Errno::CantSendAfterSocketShutdown,
+        59 => Errno::TooManyReferencesCantSplice,
+        60 => Errno::OperationTimedOut,
+        61 => Errno::ConnectionRefused,
+        62 => Errno::TooManyLevelsOfSymbolicLinks,
+        63 => Errno::FileNameTooLong,
+        64 => Errno::HostIsDown,
+        65 => Errno::NoRouteToHost,
+        66 => Errno::DirectoryNotEmpty,
+        67 => Errno::TooManyProcesses,
+        68 => Errno::TooManyUsers,
+        69 => Errno::DiscQuotaExceeded,
+        70 => Errno::StaleNFSFileHandle,
+        71 => Errno::TooManyLevelsOfRemoteInPath,
+        72 => Errno::RPCStructIsBad,
+        73 => Errno::RPCVersionWrong,
+        74 => Errno::RPCProgNotAvail,
+        75 => Errno::ProgramVersionWrong,
+        76 => Errno::BadProcedureForProgram,
+        77 => Errno::NoLocksAvailable,
+        78 => Errno::FunctionNotImplemented,
+        79 => Errno::InappropriateFileTypeOrFormat,
+        80 => Errno::AuthenticationError,
+        81 => Errno::NeedAuthenticator,
+        82 => Errno::DevicePowerIsOff,
+        83 => Errno::DeviceErrorEGPaperOut,
+        84 => Errno::ValueTooLargeToBeStoredInDataType,
+        85 => Errno::BadExecutable,
+        86 => Errno::BadCPUTypeInExecutable,
+        87 => Errno::SharedLibraryVersionMismatch,
+        88 => Errno::MalformedMachoFile,
+        89 => Errno::OperationCanceled,
+        90 => Errno::IdentifierRemoved,
+        91 => Errno::NoMessageOfDesiredType,
+        92 => Errno::IllegalByteSequence,
+        93 => Errno::AttributeNotFound,
+        94 => Errno::BadMessage,
+        95 => Errno::Reserved1,
+        96 => Errno::NoMessageAvailableOnSTREAM,
+        97 => Errno::Reserved2,
+        98 => Errno::NoSTREAMResources,
+        99 => Errno::NotASTREAM,
+        100 => Errno::ProtocolError,
+        101 => Errno::STREAMIoctlTimeout,
+        102 => Errno::OperationNotSupportedOnSocket,
+        103 => Errno::NoSuchPolicyRegistered,
+        104 => Errno::StateNotRecoverable,
+        105 => Errno::PreviousOwnerDied,
+        106 => Errno::InterfaceOutputQueueIsFullMustBeEqualLargestErrno,
+        -1 => Errno::RestartSyscall,
+        -2 => Errno::DontModifyRegsJustReturn,
+        -5 => Errno::RestartLookupUnderHeavyVnodePressureRecycling,
+        -6 => Errno::RedDriveOpen,
+        -7 => Errno::KeepLooking,
+        -8 => Errno::DataLess,
         _ => {
             debug!("Unknown darwin errno code: {errno}");
             Errno::Unknown(errno.to_string())
@@ -400,28 +400,33 @@ pub(crate) fn errno_codes(errno: &str) -> Errno {
 
 /// Kernel error codes. Have only seen "(ipc/send) invalid destination port"
 /// <https://www.koingosw.com/products/macpilot/error-codes.php?page=248>
-pub(crate) fn mach_codes(errno: &str) -> MachErrno {
+pub(crate) fn mach_codes(errno: i64) -> MachErrno {
     match errno {
-        "268435459" => MachErrno::InvalidDestinationPort,
-        "268435472" => MachErrno::InvalidHeader,
-        "268435468" => MachErrno::InvalidMemory,
-        "268435467" => MachErrno::InvalidNotify,
-        "268435465" => MachErrno::InvalidReply,
-        "268435466" => MachErrno::InvalidRight,
-        "4294967644" => MachErrno::InvalidRtOolSize,
-        "268435473" => MachErrno::InvalidTrailer,
-        "268435471" => MachErrno::InvalidType,
-        "268435461" => MachErrno::InvalidVoucher,
-        "268435464" => MachErrno::MessageTooSmall,
-        "268435469" => MachErrno::NoBuffer,
-        "268435460" => MachErrno::TimedOut,
-        "268435470" => MachErrno::TooLarge,
+        268435459 => MachErrno::InvalidDestinationPort,
+        268435472 => MachErrno::InvalidHeader,
+        268435468 => MachErrno::InvalidMemory,
+        268435467 => MachErrno::InvalidNotify,
+        268435465 => MachErrno::InvalidReply,
+        268435466 => MachErrno::InvalidRight,
+        4294967644 => MachErrno::InvalidRtOolSize,
+        268435473 => MachErrno::InvalidTrailer,
+        268435471 => MachErrno::InvalidType,
+        268435461 => MachErrno::InvalidVoucher,
+        268435464 => MachErrno::MessageTooSmall,
+        268435469 => MachErrno::NoBuffer,
+        268435460 => MachErrno::TimedOut,
+        268435470 => MachErrno::TooLarge,
         _ => MachErrno::Unknown(errno.to_string()),
     }
 }
 
-/// Parse UNIX permissions to string version
-pub(crate) fn permission(permissions: &str) -> super::decoder::Decoded {
+/// Parse UNIX permissions to string version.
+///
+/// Reads the first three decimal digits of `mode` as the user, owner and group digits
+/// (8, 9 and a minus sign count as 0), as this decoder always has. Note that the logged
+/// value is the numeric mode: 448 (`0o700`) gives `-r--r-----`.
+pub(crate) fn permission(mode: i64) -> super::decoder::Decoded {
+    let permissions = mode.to_string();
     let v = |v: char| match v {
         '1' => 1_u8,
         '2' => 2,
@@ -460,60 +465,60 @@ mod tests {
 
     #[test]
     fn test_errno_codes() {
-        let mut test_data = "1";
+        let mut test_data = 1;
         let mut result = errno_codes(test_data);
         assert_eq!(result, Errno::OperationNotPermitted);
 
-        test_data = "35";
+        test_data = 35;
         result = errno_codes(test_data);
         assert_eq!(
             result,
             Errno::ResourceTemporarilyUnavailableOperationWouldBlock
         );
 
-        test_data = "58";
+        test_data = 58;
         result = errno_codes(test_data);
         assert_eq!(result, Errno::CantSendAfterSocketShutdown);
 
-        test_data = "82";
+        test_data = 82;
         result = errno_codes(test_data);
         assert_eq!(result, Errno::DevicePowerIsOff);
     }
 
     #[test]
     fn test_mach_errno_codes() {
-        let mut test_data = "268435465";
+        let mut test_data = 268435465;
         let mut result = mach_codes(test_data);
         assert_eq!(result, MachErrno::InvalidReply);
 
-        test_data = "268435470";
+        test_data = 268435470;
         result = mach_codes(test_data);
         assert_eq!(result, MachErrno::TooLarge);
 
-        test_data = "268435469";
+        test_data = 268435469;
         result = mach_codes(test_data);
         assert_eq!(result, MachErrno::NoBuffer);
 
-        test_data = "268435468";
+        test_data = 268435468;
         result = mach_codes(test_data);
         assert_eq!(result, MachErrno::InvalidMemory);
     }
 
     #[test]
     fn test_permission() {
-        let mut test_data = "111";
+        let mut test_data = 111;
         let mut result = permission(test_data).to_string();
         assert_eq!(result.as_str(), "---x--x--x");
 
-        test_data = "448";
+        test_data = 448;
         result = permission(test_data).to_string();
         assert_eq!(result.as_str(), "-r--r-----");
 
-        test_data = "777";
+        test_data = 777;
         result = permission(test_data).to_string();
         assert_eq!(result.as_str(), "-rwxrwxrwx");
 
-        test_data = "400";
+        test_data = 400;
         result = permission(test_data).to_string();
         assert_eq!(result.as_str(), "-r--------");
     }

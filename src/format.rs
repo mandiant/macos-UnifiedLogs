@@ -193,7 +193,7 @@ fn apply_format(output: &mut String, item: &RawFirehoseItem<'_>, spec: &FormatSp
 
     if is_error_conversion(c) {
         let n = extract_int(&item.value);
-        let _ = write!(output, "{}", errno_codes(&n.to_string()));
+        let _ = write!(output, "{}", errno_codes(n));
         return;
     }
 

@@ -246,6 +246,13 @@ impl Decoder {
         let result = match self {
             Self::UpBool => Ok(Decoded::UpBool(is_zero(value))),
             Self::LoBool => Ok(Decoded::LoBool(is_zero(value))),
+            Self::Errno => Ok(Decoded::Errno(
+                integer(value).map_or_else(Errno::Unknown, errno_codes),
+            )),
+            Self::MachErrno => Ok(Decoded::MachErrno(
+                integer(value).map_or_else(MachErrno::Unknown, mach_codes),
+            )),
+            Self::Permission => Ok(integer(value).map_or(Decoded::Permission(0, 0, 0), permission)),
             // Not migrated yet: decode the value string, as before.
             legacy => {
                 let value_str = legacy_string(value);
@@ -259,11 +266,10 @@ impl Decoder {
     /// Decode `value`, the value string of an annotated item.
     fn decode(self, value: &str) -> Result<Decoded, DecoderError<'_>> {
         let decoded = match self {
-            Self::UpBool | Self::LoBool => unreachable!("decoded from the raw value in `write`"),
+            Self::UpBool | Self::LoBool | Self::Errno | Self::MachErrno | Self::Permission => {
+                unreachable!("decoded from the raw value in `write`")
+            }
             Self::Uuid => Decoded::Uuid(parse_uuid(value)?),
-            Self::Errno => Decoded::Errno(errno_codes(value)),
-            Self::MachErrno => Decoded::MachErrno(mach_codes(value)),
-            Self::Permission => permission(value),
             Self::OdError => Decoded::OdError(errors(value)),
             Self::MemberIdType => Decoded::MemberIdType(member_id_type(value)),
             Self::MemberDetails => Decoded::MemberDetails(member_details(value)?),
@@ -325,6 +331,27 @@ fn is_zero(value: &RawItemValue<'_>) -> bool {
         | RawItemValue::Pending
         | RawItemValue::Null
         | RawItemValue::Private { .. } => false,
+    }
+}
+
+/// The value as an integer, for the integer decoders.
+///
+/// A string counts as an integer only if it is written exactly as one (`"2"`, not `"02"`),
+/// as when these decoders matched value strings. Otherwise, returns the value string
+/// they saw instead (see [`legacy_string`]), which their "unknown" messages quote.
+fn integer(value: &RawItemValue<'_>) -> Result<i64, String> {
+    match value {
+        RawItemValue::I64(n) => Ok(*n),
+        RawItemValue::U64(n) => i64::try_from(*n).map_err(|_| n.to_string()),
+        RawItemValue::Str(s) => match s.parse::<i64>() {
+            Ok(n) if n.to_string() == *s => Ok(n),
+            _ => Err((*s).to_string()),
+        },
+        RawItemValue::Bytes(_)
+        | RawItemValue::Empty
+        | RawItemValue::Pending
+        | RawItemValue::Null
+        | RawItemValue::Private { .. } => Err(legacy_string(value)),
     }
 }
 
