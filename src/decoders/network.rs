@@ -6,7 +6,6 @@
 // See the License for the specific language governing permissions and limitations under the License.
 
 use super::DecoderError;
-use crate::helpers::decode_standard;
 use nom::number::complete::{be_u8, be_u16};
 use nom::{
     Parser,
@@ -18,15 +17,9 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use tracing::warn;
 
 /// Parse an IPv6 address
-pub(crate) fn ipv_six(input: &str) -> Result<Ipv6Addr, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "ipv vix",
-        message: "Failed to base64 decode ipv6 data",
-    })?;
-
-    let (_, result) = get_ip_six(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn ipv_six(input: &[u8]) -> Result<Ipv6Addr, DecoderError<'_>> {
+    let (_, result) = get_ip_six(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "ipv vix",
         message: "Failed to get ipv6",
     })?;
@@ -35,15 +28,9 @@ pub(crate) fn ipv_six(input: &str) -> Result<Ipv6Addr, DecoderError<'_>> {
 }
 
 /// Parse an IPv4 address
-pub(crate) fn ipv_four(input: &str) -> Result<Ipv4Addr, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "ipv four",
-        message: "Failed to base64 decode ipv4 data",
-    })?;
-
-    let (_, result) = get_ip_four(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn ipv_four(input: &[u8]) -> Result<Ipv4Addr, DecoderError<'_>> {
+    let (_, result) = get_ip_four(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "ipv four",
         message: "Failed to get ipv4",
     })?;
@@ -52,19 +39,13 @@ pub(crate) fn ipv_four(input: &str) -> Result<Ipv4Addr, DecoderError<'_>> {
 }
 
 /// Parse a sockaddr structure
-pub(crate) fn sockaddr(input: &str) -> Result<SockaddrData, DecoderError<'_>> {
+pub(crate) fn sockaddr(input: &[u8]) -> Result<SockaddrData, DecoderError<'_>> {
     if input.is_empty() {
         return Ok(SockaddrData::Null);
     }
 
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "sock addr",
-        message: "Failed to bas64 decode sockaddr data",
-    })?;
-
-    let (_, result) = get_sockaddr_data(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+    let (_, result) = get_sockaddr_data(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "ipv four",
         message: "Failed to get sockaddr structure",
     })?;
@@ -176,56 +157,67 @@ pub(crate) fn get_ip_six(input: &[u8]) -> nom::IResult<&[u8], Ipv6Addr> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helpers::decode_standard;
 
     #[test]
     fn test_ipv_six() {
-        let test_data = "/wIAAAAAAAAAAAAAAAAA+w==";
+        let test_data: &[u8] = &[
+            0xff, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0xfb,
+        ];
         let result = ipv_six(test_data).unwrap();
         assert_eq!(result.to_string(), "ff02::fb");
     }
 
     #[test]
     fn test_get_ip_six() {
-        let test_data = "/wIAAAAAAAAAAAAAAAAA+w==";
-        let decoded_data_result = decode_standard(test_data).unwrap();
+        let test_data: &[u8] = &[
+            0xff, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0xfb,
+        ];
 
-        let (_, result) = get_ip_six(&decoded_data_result).unwrap();
+        let (_, result) = get_ip_six(test_data).unwrap();
         assert_eq!(result.to_string(), "ff02::fb");
     }
 
     #[test]
     fn test_ipv_four() {
-        let test_data = "4AAA+w==";
+        let test_data: &[u8] = &[0xe0, 0x00, 0x00, 0xfb];
         let result = ipv_four(test_data).unwrap();
         assert_eq!(result.to_string(), "224.0.0.251");
     }
 
     #[test]
     fn test_get_ip_four() {
-        let test_data = "4AAA+w==";
-        let decoded_data_result = decode_standard(test_data).unwrap();
+        let test_data: &[u8] = &[0xe0, 0x00, 0x00, 0xfb];
 
-        let (_, result) = get_ip_four(&decoded_data_result).unwrap();
+        let (_, result) = get_ip_four(test_data).unwrap();
         assert_eq!(result.to_string(), "224.0.0.251");
     }
     #[test]
     fn test_sockaddr() {
-        let mut test_data = "EAIAALgciWcAAAAAAAAAAA==";
+        let mut test_data: &[u8] = &[
+            0x10, 0x02, 0x00, 0x00, 0xb8, 0x1c, 0x89, 0x67, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00,
+        ];
         let mut result = sockaddr(test_data).unwrap();
         assert_eq!(result.to_string(), "184.28.137.103");
 
-        test_data = "HB4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
+        test_data = &[
+            0x1c, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
         result = sockaddr(test_data).unwrap();
         assert_eq!(result.to_string(), "::, Flow ID: 0, Scope ID: 0");
     }
 
     #[test]
     fn test_get_sockaddr_data() {
-        let test_data = "EAIAALgciWcAAAAAAAAAAA==";
-        let decoded_data_result = decode_standard(test_data).unwrap();
+        let test_data: &[u8] = &[
+            0x10, 0x02, 0x00, 0x00, 0xb8, 0x1c, 0x89, 0x67, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00,
+        ];
 
-        let (_, result) = get_sockaddr_data(&decoded_data_result).unwrap();
+        let (_, result) = get_sockaddr_data(test_data).unwrap();
         assert_eq!(result.to_string(), "184.28.137.103");
     }
 }

@@ -256,6 +256,15 @@ impl Decoder {
             Self::Uuid => bytes(value, "parse uuid", "Failed to base64 decode uuid data")
                 .and_then(parse_uuid)
                 .map(Decoded::Uuid),
+            Self::Ipv6 => bytes(value, "ipv vix", "Failed to base64 decode ipv6 data")
+                .and_then(ipv_six)
+                .map(|ip| Decoded::IpAddr(ip.into())),
+            Self::Ipv4 => bytes(value, "ipv four", "Failed to base64 decode ipv4 data")
+                .and_then(ipv_four)
+                .map(|ip| Decoded::IpAddr(ip.into())),
+            Self::Sockaddr => bytes(value, "sock addr", "Failed to bas64 decode sockaddr data")
+                .and_then(sockaddr)
+                .map(Decoded::SockaddrData),
             // Not migrated yet: decode the value string, as before.
             legacy => {
                 let value_str = legacy_string(value);
@@ -274,7 +283,10 @@ impl Decoder {
             | Self::Errno
             | Self::MachErrno
             | Self::Permission
-            | Self::Uuid => unreachable!("decoded from the raw value in `write`"),
+            | Self::Uuid
+            | Self::Ipv6
+            | Self::Ipv4
+            | Self::Sockaddr => unreachable!("decoded from the raw value in `write`"),
             Self::OdError => Decoded::OdError(errors(value)),
             Self::MemberIdType => Decoded::MemberIdType(member_id_type(value)),
             Self::MemberDetails => Decoded::MemberDetails(member_details(value)?),
@@ -293,9 +305,6 @@ impl Decoder {
             Self::LocationManagerStateTrackerState => {
                 Decoded::LocationTrackerState(location_manager_state_tracker_state(value)?)
             }
-            Self::Ipv6 => Decoded::IpAddr(ipv_six(value)?.into()),
-            Self::Ipv4 => Decoded::IpAddr(ipv_four(value)?.into()),
-            Self::Sockaddr => Decoded::SockaddrData(sockaddr(value)?),
             Self::Time => Decoded::LocalDateTime(parse_time(value)?),
             Self::DnsIdFlags => Decoded::DnsIdFlags(dns_idflags(value)?),
             Self::DnsHeader => Decoded::DnsHeader(parse_dns_header(value)?),
@@ -362,8 +371,8 @@ fn integer(value: &RawItemValue<'_>) -> Result<i64, String> {
 
 /// The value as bytes, for the bytes decoders. An empty value is zero bytes.
 ///
-/// These decoders base64-decoded the value string: for an integer or a string, returns
-/// the error they gave when that failed, `message` from `parser_name`.
+/// These decoders base64-decoded the value string: for an integer or a non-empty string,
+/// returns the error they gave when that failed, `message` from `parser_name`.
 fn bytes<'a>(
     value: &RawItemValue<'a>,
     parser_name: &'static str,
@@ -371,7 +380,11 @@ fn bytes<'a>(
 ) -> Result<&'a [u8], DecoderError<'a>> {
     match value {
         RawItemValue::Bytes(bytes) => Ok(bytes),
-        RawItemValue::Empty | RawItemValue::Pending | RawItemValue::Null => Ok(&[]),
+        // Decoding an empty value string gave zero bytes.
+        RawItemValue::Empty
+        | RawItemValue::Pending
+        | RawItemValue::Null
+        | RawItemValue::Str("") => Ok(&[]),
         RawItemValue::I64(_)
         | RawItemValue::U64(_)
         | RawItemValue::Str(_)
