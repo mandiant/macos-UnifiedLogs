@@ -129,85 +129,174 @@ pub(crate) fn should_be_decoded(annotation: &str) -> bool {
         .all(|token| matches!(token.trim(), "public" | "private" | "sensitive"))
 }
 
+/// How an annotation selects a decoder.
+#[derive(Debug, Clone, Copy)]
+enum Pattern {
+    /// The annotation contains this text.
+    Contains(&'static str),
+    /// The annotation is exactly this text.
+    Exact(&'static str),
+}
+
+impl Pattern {
+    fn matches(self, annotation: &str) -> bool {
+        match self {
+            Contains(text) => annotation.contains(text),
+            Exact(text) => annotation == text,
+        }
+    }
+}
+
+use Pattern::{Contains, Exact};
+
+/// A decoder for annotated values, selected by [`find_decoder`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Decoder {
+    UpBool,
+    LoBool,
+    Uuid,
+    Errno,
+    MachErrno,
+    Permission,
+    OdError,
+    MemberIdType,
+    MemberDetails,
+    SidDetails,
+    ClientAuthorizationStatus,
+    DaemonStatusType,
+    SubharvesterIdentifier,
+    SqliteError,
+    ClientManagerStateTrackerState,
+    LocationManagerStateTrackerState,
+    Ipv6,
+    Ipv4,
+    Sockaddr,
+    Time,
+    DnsIdFlags,
+    DnsHeader,
+    DnsRecordType,
+    DnsReason,
+    DnsProtocol,
+    DnsCounts,
+    DnsAddRmv,
+    DnsYesNo,
+    DnsAcceptable,
+    IoMessage,
+    DnsGetAddrInfoOpts,
+    DnsDomainName,
+    DnsMacAddr,
+    DnsIpAddr,
+    DnsSvcbRecord,
+}
+
+/// Annotation patterns in priority order: the first one that matches picks the decoder.
+#[rustfmt::skip]
+const DECODERS: &[(Pattern, Decoder)] = &[
+    (Contains("BOOL"),                                         Decoder::UpBool),
+    (Contains("bool"),                                         Decoder::LoBool),
+    (Contains("uuid_t"),                                       Decoder::Uuid),
+    (Contains("darwin.errno"),                                 Decoder::Errno),
+    (Contains("mach.errno"),                                   Decoder::MachErrno),
+    (Exact("errno"),                                           Decoder::Errno),
+    (Contains("%{errno"),                                      Decoder::Errno),
+    (Contains("darwin.mode"),                                  Decoder::Permission),
+    (Contains("odtypes:ODError"),                              Decoder::OdError),
+    (Contains("odtypes:mbridtype"),                            Decoder::MemberIdType),
+    (Contains("odtypes:mbr_details"),                          Decoder::MemberDetails),
+    (Contains("odtypes:nt_sid_t"),                             Decoder::SidDetails),
+    (Contains("location:CLClientAuthorizationStatus"),         Decoder::ClientAuthorizationStatus),
+    (Contains("location:CLDaemonStatus_Type::Reachability"),   Decoder::DaemonStatusType),
+    (Contains("location:CLSubHarvesterIdentifier"),            Decoder::SubharvesterIdentifier),
+    (Contains("location:SqliteResult"),                        Decoder::SqliteError),
+    (Contains("location:_CLClientManagerStateTrackerState"),   Decoder::ClientManagerStateTrackerState),
+    (Contains("location:_CLLocationManagerStateTrackerState"), Decoder::LocationManagerStateTrackerState),
+    (Contains("network:in6_addr"),                             Decoder::Ipv6),
+    (Contains("network:in_addr"),                              Decoder::Ipv4),
+    (Contains("network:sockaddr"),                             Decoder::Sockaddr),
+    (Contains("time_t"),                                       Decoder::Time),
+    (Contains("mdns:dns.idflags"),                             Decoder::DnsIdFlags),
+    (Contains("mdns:dnshdr"),                                  Decoder::DnsHeader),
+    (Contains("mdns:rrtype"),                                  Decoder::DnsRecordType),
+    (Contains("mdns:nreason"),                                 Decoder::DnsReason),
+    (Contains("mdns:protocol"),                                Decoder::DnsProtocol),
+    (Contains("mdns:dns.counts"),                              Decoder::DnsCounts),
+    (Contains("mdns:addrmv"),                                  Decoder::DnsAddRmv),
+    (Contains("mdns:yesno"),                                   Decoder::DnsYesNo),
+    (Contains("mdns:acceptable"),                              Decoder::DnsAcceptable),
+    (Contains("location:IOMessage"),                           Decoder::IoMessage),
+    (Contains("mdns:gaiopts"),                                 Decoder::DnsGetAddrInfoOpts),
+    (Contains("mdnsresponder:domain_name"),                    Decoder::DnsDomainName),
+    (Contains("mdnsresponder:mac_addr"),                       Decoder::DnsMacAddr),
+    (Contains("mdnsresponder:ip_addr"),                        Decoder::DnsIpAddr),
+    (Contains("mdns:rd.svcb"),                                 Decoder::DnsSvcbRecord),
+];
+
+/// The decoder selected by `annotation`, if any.
+pub(crate) fn find_decoder(annotation: &str) -> Option<Decoder> {
+    DECODERS
+        .iter()
+        .find(|(pattern, _)| pattern.matches(annotation))
+        .map(|&(_, decoder)| decoder)
+}
+
+impl Decoder {
+    /// Decode `value`, the value string of an annotated item.
+    pub(crate) fn decode(self, value: &str) -> Result<Decoded, DecoderError<'_>> {
+        let decoded = match self {
+            Self::UpBool => Decoded::UpBool(value == "0"),
+            Self::LoBool => Decoded::LoBool(value == "0"),
+            Self::Uuid => Decoded::Uuid(parse_uuid(value)?),
+            Self::Errno => Decoded::Errno(errno_codes(value)),
+            Self::MachErrno => Decoded::MachErrno(mach_codes(value)),
+            Self::Permission => permission(value),
+            Self::OdError => Decoded::OdError(errors(value)),
+            Self::MemberIdType => Decoded::MemberIdType(member_id_type(value)),
+            Self::MemberDetails => Decoded::MemberDetails(member_details(value)?),
+            Self::SidDetails => Decoded::SidDetails(sid_details(value)?),
+            Self::ClientAuthorizationStatus => {
+                Decoded::ClientAuthorizationStatus(client_authorization_status(value)?)
+            }
+            Self::DaemonStatusType => Decoded::DaemonStatusType(daemon_status_type(value)?),
+            Self::SubharvesterIdentifier => {
+                Decoded::SubharvesterIdentifier(subharvester_identifier(value)?)
+            }
+            Self::SqliteError => Decoded::SqliteError(sqlite_location(value)?),
+            Self::ClientManagerStateTrackerState => {
+                Decoded::LocationStateTrackerData(client_manager_state_tracker_state(value)?)
+            }
+            Self::LocationManagerStateTrackerState => {
+                Decoded::LocationTrackerState(location_manager_state_tracker_state(value)?)
+            }
+            Self::Ipv6 => Decoded::IpAddr(ipv_six(value)?.into()),
+            Self::Ipv4 => Decoded::IpAddr(ipv_four(value)?.into()),
+            Self::Sockaddr => Decoded::SockaddrData(sockaddr(value)?),
+            Self::Time => Decoded::LocalDateTime(parse_time(value)?),
+            Self::DnsIdFlags => Decoded::DnsIdFlags(dns_idflags(value)?),
+            Self::DnsHeader => Decoded::DnsHeader(parse_dns_header(value)?),
+            Self::DnsRecordType => Decoded::DnsRecordType(dns_records(value)?),
+            Self::DnsReason => Decoded::DnsReason(dns_reason(value)?),
+            Self::DnsProtocol => Decoded::DnsProtocol(dns_protocol(value)?),
+            Self::DnsCounts => Decoded::DnsCounts(dns_counts(value)?),
+            Self::DnsAddRmv => Decoded::DnsAddRmv(dns_addrmv(value)),
+            Self::DnsYesNo => Decoded::DnsYesNo(dns_yes_no(value)),
+            Self::DnsAcceptable => Decoded::DnsAcceptable(dns_acceptable(value)),
+            Self::IoMessage => Decoded::IoMessage(io_message(value)?),
+            Self::DnsGetAddrInfoOpts => Decoded::DnsGetAddrInfoOpts(dns_getaddrinfo_opts(value)?),
+            Self::DnsDomainName => Decoded::DnsDomainName(get_domain_name(value)?),
+            Self::DnsMacAddr => Decoded::DnsMacAddr(get_dns_mac_addr(value)?),
+            Self::DnsIpAddr => Decoded::IpAddr(dns_ip_addr(value)?),
+            Self::DnsSvcbRecord => Decoded::DnsSvcbRecord(get_service_binding(value)?),
+        };
+        Ok(decoded)
+    }
+}
+
+/// Decode `message_strings` with the decoder selected by `format_string` (the annotation).
 pub(crate) fn to_decoded_value<'a>(
     format_string: &'a str,
     message_strings: &'a str,
 ) -> Result<Option<Decoded>, DecoderError<'a>> {
-    let decoded = if format_string.contains("BOOL") {
-        Decoded::UpBool(message_strings == "0")
-    } else if format_string.contains("bool") {
-        Decoded::LoBool(message_strings == "0")
-    } else if format_string.contains("uuid_t") {
-        Decoded::Uuid(parse_uuid(message_strings)?)
-    } else if format_string.contains("darwin.errno") {
-        Decoded::Errno(errno_codes(message_strings))
-    } else if format_string.contains("mach.errno") {
-        Decoded::MachErrno(mach_codes(message_strings))
-    } else if format_string == "errno" || format_string.contains("%{errno") {
-        Decoded::Errno(errno_codes(message_strings))
-    } else if format_string.contains("darwin.mode") {
-        permission(message_strings)
-    } else if format_string.contains("odtypes:ODError") {
-        Decoded::OdError(errors(message_strings))
-    } else if format_string.contains("odtypes:mbridtype") {
-        Decoded::MemberIdType(member_id_type(message_strings))
-    } else if format_string.contains("odtypes:mbr_details") {
-        Decoded::MemberDetails(member_details(message_strings)?)
-    } else if format_string.contains("odtypes:nt_sid_t") {
-        Decoded::SidDetails(sid_details(message_strings)?)
-    } else if format_string.contains("location:CLClientAuthorizationStatus") {
-        Decoded::ClientAuthorizationStatus(client_authorization_status(message_strings)?)
-    } else if format_string.contains("location:CLDaemonStatus_Type::Reachability") {
-        Decoded::DaemonStatusType(daemon_status_type(message_strings)?)
-    } else if format_string.contains("location:CLSubHarvesterIdentifier") {
-        Decoded::SubharvesterIdentifier(subharvester_identifier(message_strings)?)
-    } else if format_string.contains("location:SqliteResult") {
-        Decoded::SqliteError(sqlite_location(message_strings)?)
-    } else if format_string.contains("location:_CLClientManagerStateTrackerState") {
-        Decoded::LocationStateTrackerData(client_manager_state_tracker_state(message_strings)?)
-    } else if format_string.contains("location:_CLLocationManagerStateTrackerState") {
-        Decoded::LocationTrackerState(location_manager_state_tracker_state(message_strings)?)
-    } else if format_string.contains("network:in6_addr") {
-        Decoded::IpAddr(ipv_six(message_strings)?.into())
-    } else if format_string.contains("network:in_addr") {
-        Decoded::IpAddr(ipv_four(message_strings)?.into())
-    } else if format_string.contains("network:sockaddr") {
-        Decoded::SockaddrData(sockaddr(message_strings)?)
-    } else if format_string.contains("time_t") {
-        Decoded::LocalDateTime(parse_time(message_strings)?)
-    } else if format_string.contains("mdns:dns.idflags") {
-        Decoded::DnsIdFlags(dns_idflags(message_strings)?)
-    } else if format_string.contains("mdns:dnshdr") {
-        Decoded::DnsHeader(parse_dns_header(message_strings)?)
-    } else if format_string.contains("mdns:rrtype") {
-        Decoded::DnsRecordType(dns_records(message_strings)?)
-    } else if format_string.contains("mdns:nreason") {
-        Decoded::DnsReason(dns_reason(message_strings)?)
-    } else if format_string.contains("mdns:protocol") {
-        Decoded::DnsProtocol(dns_protocol(message_strings)?)
-    } else if format_string.contains("mdns:dns.counts") {
-        Decoded::DnsCounts(dns_counts(message_strings)?)
-    } else if format_string.contains("mdns:addrmv") {
-        Decoded::DnsAddRmv(dns_addrmv(message_strings))
-    } else if format_string.contains("mdns:yesno") {
-        Decoded::DnsYesNo(dns_yes_no(message_strings))
-    } else if format_string.contains("mdns:acceptable") {
-        Decoded::DnsAcceptable(dns_acceptable(message_strings))
-    } else if format_string.contains("location:IOMessage") {
-        Decoded::IoMessage(io_message(message_strings)?)
-    } else if format_string.contains("mdns:gaiopts") {
-        Decoded::DnsGetAddrInfoOpts(dns_getaddrinfo_opts(message_strings)?)
-    } else if format_string.contains("mdnsresponder:domain_name") {
-        Decoded::DnsDomainName(get_domain_name(message_strings)?)
-    } else if format_string.contains("mdnsresponder:mac_addr") {
-        Decoded::DnsMacAddr(get_dns_mac_addr(message_strings)?)
-    } else if format_string.contains("mdnsresponder:ip_addr") {
-        Decoded::IpAddr(dns_ip_addr(message_strings)?)
-    } else if format_string.contains("mdns:rd.svcb") {
-        Decoded::DnsSvcbRecord(get_service_binding(message_strings)?)
-    } else {
-        return Ok(None);
-    };
-
-    Ok(Some(decoded))
+    find_decoder(format_string)
+        .map(|decoder| decoder.decode(message_strings))
+        .transpose()
 }
