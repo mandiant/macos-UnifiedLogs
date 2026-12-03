@@ -243,18 +243,23 @@ pub(crate) fn find_decoder(annotation: &str) -> Option<Decoder> {
 impl Decoder {
     /// Write the decoded `value` (or the decoder's error) to `out`.
     pub(crate) fn write(self, out: &mut String, value: &RawItemValue<'_>) {
-        let value_str = legacy_string(value);
-        let _ = match self.decode(&value_str) {
-            Ok(decoded) => write!(out, "{decoded}"),
-            Err(err) => write!(out, "{err}"),
+        let result = match self {
+            Self::UpBool => Ok(Decoded::UpBool(is_zero(value))),
+            Self::LoBool => Ok(Decoded::LoBool(is_zero(value))),
+            // Not migrated yet: decode the value string, as before.
+            legacy => {
+                let value_str = legacy_string(value);
+                write_result(out, legacy.decode(&value_str));
+                return;
+            }
         };
+        write_result(out, result);
     }
 
     /// Decode `value`, the value string of an annotated item.
     fn decode(self, value: &str) -> Result<Decoded, DecoderError<'_>> {
         let decoded = match self {
-            Self::UpBool => Decoded::UpBool(value == "0"),
-            Self::LoBool => Decoded::LoBool(value == "0"),
+            Self::UpBool | Self::LoBool => unreachable!("decoded from the raw value in `write`"),
             Self::Uuid => Decoded::Uuid(parse_uuid(value)?),
             Self::Errno => Decoded::Errno(errno_codes(value)),
             Self::MachErrno => Decoded::MachErrno(mach_codes(value)),
@@ -298,6 +303,28 @@ impl Decoder {
             Self::DnsSvcbRecord => Decoded::DnsSvcbRecord(get_service_binding(value)?),
         };
         Ok(decoded)
+    }
+}
+
+fn write_result(out: &mut String, result: Result<Decoded, DecoderError<'_>>) {
+    let _ = match result {
+        Ok(decoded) => write!(out, "{decoded}"),
+        Err(err) => write!(out, "{err}"),
+    };
+}
+
+/// Whether the value is zero, for the boolean decoders. A string counts as zero only if
+/// it is `"0"`, and bytes or an empty value never do, as when they read the value string.
+fn is_zero(value: &RawItemValue<'_>) -> bool {
+    match value {
+        RawItemValue::I64(n) => *n == 0,
+        RawItemValue::U64(n) => *n == 0,
+        RawItemValue::Str(s) => *s == "0",
+        RawItemValue::Bytes(_)
+        | RawItemValue::Empty
+        | RawItemValue::Pending
+        | RawItemValue::Null
+        | RawItemValue::Private { .. } => false,
     }
 }
 
