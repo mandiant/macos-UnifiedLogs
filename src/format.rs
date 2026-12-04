@@ -1222,7 +1222,6 @@ mod tests {
             ("public, bool, name=state", I64(1), Some("true")),
             ("%{errno", I64(2), Some("No such file or directory")), // dead pattern: an annotation never contains `%{`
             ("public, errno", I64(2), None), // plain `errno` must be the whole annotation
-            ("mdns:addrmv_upper", I64(1), Some("add")), // patterns match substrings
             // Empty-like values
             ("network:sockaddr", Pending, Some("<NULL>")),
             ("network:sockaddr", Null, Some("<NULL>")),
@@ -1367,6 +1366,13 @@ mod tests {
             ("mdns:addrmv", Str("2"), Some("rmv")),
             ("mdns:addrmv", Str("abc"), Some("rmv")),
             ("mdns:addrmv", Empty, Some("rmv")),
+            // mdns:addrmv_upper
+            ("mdns:addrmv_upper", I64(1), Some("ADD")),
+            ("mdns:addrmv_upper", U64(1), Some("ADD")),
+            ("mdns:addrmv_upper", Bytes(&[1, 0, 0, 0]), Some("RMV")),
+            ("mdns:addrmv_upper", Str("2"), Some("RMV")),
+            ("mdns:addrmv_upper", Str("abc"), Some("RMV")),
+            ("mdns:addrmv_upper", Empty, Some("RMV")),
             // mdns:yesno
             ("mdns:yesno", I64(0), Some("no")),
             ("mdns:yesno", U64(0), Some("no")),

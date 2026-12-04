@@ -422,6 +422,16 @@ pub enum DnsAddRmv {
     Rmv,
 }
 
+impl DnsAddRmv {
+    /// The uppercase form, for `mdns:addrmv_upper`.
+    pub fn upper(&self) -> &'static str {
+        match self {
+            Self::Add => "ADD",
+            Self::Rmv => "RMV",
+        }
+    }
+}
+
 /// Translate DNS add/rmv log values
 pub(crate) fn dns_addrmv(data: i64) -> DnsAddRmv {
     if data == 1 {

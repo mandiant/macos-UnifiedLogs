@@ -64,6 +64,7 @@ pub enum Decoded {
     DnsProtocol(DnsProtocol),
     DnsCounts(DnsCounts),
     DnsAddRmv(DnsAddRmv),
+    DnsAddRmvUpper(DnsAddRmv),
     DnsYesNo(DnsYesNo),
     DnsAcceptable(DnsAcceptable),
     IoMessage(&'static str),
@@ -102,6 +103,7 @@ impl fmt::Display for Decoded {
             Self::DnsProtocol(value) => write!(f, "{value}"),
             Self::DnsCounts(value) => write!(f, "{value}"),
             Self::DnsAddRmv(value) => write!(f, "{value}"),
+            Self::DnsAddRmvUpper(value) => f.write_str(value.upper()),
             Self::DnsYesNo(value) => write!(f, "{value}"),
             Self::DnsAcceptable(value) => write!(f, "{value}"),
             Self::IoMessage(value) | Self::DnsGetAddrInfoOpts(value) => f.write_str(value),
@@ -166,6 +168,7 @@ pub(crate) enum Decoder {
     DnsProtocol,
     DnsCounts,
     DnsAddRmv,
+    DnsAddRmvUpper,
     DnsYesNo,
     DnsAcceptable,
     IoMessage,
@@ -211,6 +214,7 @@ const DECODERS: &[(Pattern, Decoder)] = &[
     (Contains("mdns:nreason"),                                 Decoder::DnsReason),
     (Contains("mdns:protocol"),                                Decoder::DnsProtocol),
     (Contains("mdns:dns.counts"),                              Decoder::DnsCounts),
+    (Contains("mdns:addrmv_upper"),                            Decoder::DnsAddRmvUpper),
     (Contains("mdns:addrmv"),                                  Decoder::DnsAddRmv),
     (Contains("mdns:yesno"),                                   Decoder::DnsYesNo),
     (Contains("mdns:acceptable"),                              Decoder::DnsAcceptable),
@@ -349,6 +353,9 @@ impl Decoder {
                 .and_then(dns_counts)
                 .map(Decoded::DnsCounts),
             Self::DnsAddRmv => Ok(Decoded::DnsAddRmv(
+                integer(value).map_or(DnsAddRmv::Rmv, dns_addrmv),
+            )),
+            Self::DnsAddRmvUpper => Ok(Decoded::DnsAddRmvUpper(
                 integer(value).map_or(DnsAddRmv::Rmv, dns_addrmv),
             )),
             Self::DnsYesNo => Ok(Decoded::DnsYesNo(
