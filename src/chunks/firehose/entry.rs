@@ -69,7 +69,7 @@ pub enum FirehoseLogType {
 ///
 /// The 24-byte header is fully parsed; the type-specific body (`entry_data`)
 /// is kept as raw `&[u8]` for later dispatch (activity / nonactivity / signpost / trace / loss).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct RawFirehoseEntry<'a> {
     pub log_activity_type: FirehoseActivityType,
     pub log_type: FirehoseLogType,

@@ -17,7 +17,11 @@ pub struct RawUUIDTextEntry {
     pub entry_size: u32,
 }
 
-#[derive(Debug, Clone, Serialize)]
+/// A parsed `UUIDText` file: the format strings of one binary, and its image path.
+///
+/// Build it with [`Self::parse`]. The image path is resolved there, so changing `entries` or
+/// `footer_data` afterwards does not update [`Self::image_path`].
+#[derive(Debug, Serialize)]
 pub struct RawUUIDText<'a> {
     pub major_version: u32,
     pub minor_version: u32,

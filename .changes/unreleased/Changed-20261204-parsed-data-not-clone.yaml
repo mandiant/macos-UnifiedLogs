@@ -1,0 +1,9 @@
+kind: Changed
+body: |
+  Parsed data types that borrow the input or hold allocations no longer implement `Clone` (nor
+  `Copy`): `RawUUIDText`, `RawSharedCacheStrings`, `RawRangeDescriptor`, `RawUuidDescriptor`,
+  `RawCatalogChunk`, `CatalogPersona`, `CatalogSubchunk`, `ProcessInfoEntry`, `ProcessUUIDEntry`,
+  `RawFirehose`, `RawFirehoseEntry`, `RawFirehoseItemData`, `RawHeaderChunk`, `RawOversize`,
+  `RawSimpleDump`, `RawStatedump`, `RawTimesyncBoot`, `ItemsData` and `PrivateDataContext`.
+  They are views over the parsed files: borrow them instead of copying them.
+time: 2026-12-04T00:00:14.000000000Z

@@ -104,7 +104,7 @@ pub enum MessageFlags {
 }
 
 /// Context for filling private item values from the firehose private data section.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct PrivateDataContext<'b> {
     pub private_data: &'b [u8],
     pub private_strings_offset: u16,
@@ -116,7 +116,7 @@ pub struct PrivateDataContext<'b> {
 /// Borrows raw item bytes with lifetime `'b` from the tracev3 chunk data
 /// or oversize cache — zero-copy. The `'b` lifetime is scoped to a single
 /// iteration of the chunkset reader, which outlives the callback invocation.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum ItemsData<'b> {
     /// Activity/NonActivity/Signpost: raw item bytes.
     Regular {
@@ -159,7 +159,10 @@ pub enum ItemsData<'b> {
 ///
 /// The log message is **not** eagerly formatted. Call `.message()` to format
 /// the message string on demand. This is the only allocation point.
-#[derive(Debug, Clone)]
+///
+/// Visit callbacks receive entries by reference, and entries cannot be cloned:
+/// their fields cannot change, so the message and the format string error text can be cached on first use.
+#[derive(Debug)]
 pub struct LogEntry<'a, 'b> {
     pub subsystem: Option<&'b str>,
     pub category: Option<&'b str>,
@@ -188,7 +191,7 @@ pub struct LogEntry<'a, 'b> {
     pub signpost_id: u64,
     pub signpost_name: u32,
 
-    pub resolved_message: std::cell::RefCell<Option<Rc<String>>>,
+    pub(crate) resolved_message: std::cell::RefCell<Option<Rc<String>>>,
 
     /// Why the format string lookup failed (old pipeline parity).
     /// When `format_string` is None, its text replaces `<missing format string>`.

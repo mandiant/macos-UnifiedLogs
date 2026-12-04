@@ -80,7 +80,7 @@ pub struct RawFirehoseItem<'a> {
 }
 
 /// Result of parsing `items_data`.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct RawFirehoseItemData<'a> {
     pub unknown_item: u8,
     pub items: Vec<RawFirehoseItem<'a>>,
