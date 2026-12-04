@@ -115,36 +115,9 @@ impl fmt::Display for Decoded {
     }
 }
 
-/// How an annotation selects a decoder.
-#[derive(Debug, Clone, Copy)]
-enum Pattern {
-    /// One of the annotation's comma-separated tokens is exactly this text
-    /// (`public, uuid_t` has the tokens `public` and `uuid_t`).
-    Token(&'static str),
-    /// The annotation is exactly this text.
-    Exact(&'static str),
-}
-
-impl Pattern {
-    fn matches(self, annotation: &str) -> bool {
-        match self {
-            // `contains` first: a fast rejection for most rows.
-            Token(text) => {
-                annotation.contains(text) && annotation.split(',').any(|token| token.trim() == text)
-            }
-            Exact(text) => annotation == text,
-        }
-    }
-}
-
-use Pattern::{Exact, Token};
-
 /// A decoder for annotated values, selected by [`find_decoder`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Decoder {
-    /// A privacy-only annotation (`%{public}s`, `%{private}s`): nothing to decode, the
-    /// value is formatted as usual.
-    Privacy,
     UpBool,
     LoBool,
     Uuid,
@@ -183,66 +156,63 @@ pub(crate) enum Decoder {
     DnsSvcbRecord,
 }
 
-/// Annotation patterns in priority order: the first one that matches picks the decoder.
-#[rustfmt::skip]
-const DECODERS: &[(Pattern, Decoder)] = &[
-    // First: by far the most common annotations.
-    (Exact("public"),                                          Decoder::Privacy),
-    (Exact("private"),                                         Decoder::Privacy),
-    (Exact("sensitive"),                                       Decoder::Privacy),
-    (Token("BOOL"),                                            Decoder::UpBool),
-    (Token("bool"),                                            Decoder::LoBool),
-    (Token("uuid_t"),                                          Decoder::Uuid),
-    (Token("darwin.errno"),                                    Decoder::Errno),
-    (Token("mach.errno"),                                      Decoder::MachErrno),
-    (Token("errno"),                                           Decoder::Errno),
-    (Token("darwin.mode"),                                     Decoder::Permission),
-    (Token("odtypes:ODError"),                                 Decoder::OdError),
-    (Token("odtypes:mbridtype"),                               Decoder::MemberIdType),
-    (Token("odtypes:mbr_details"),                             Decoder::MemberDetails),
-    (Token("odtypes:nt_sid_t"),                                Decoder::SidDetails),
-    (Token("location:CLClientAuthorizationStatus"),            Decoder::ClientAuthorizationStatus),
-    (Token("location:CLDaemonStatus_Type::Reachability"),      Decoder::DaemonStatusType),
-    (Token("location:CLSubHarvesterIdentifier"),               Decoder::SubharvesterIdentifier),
-    (Token("location:SqliteResult"),                           Decoder::SqliteError),
-    (Token("location:_CLClientManagerStateTrackerState"),      Decoder::ClientManagerStateTrackerState),
-    (Token("location:_CLLocationManagerStateTrackerState"),    Decoder::LocationManagerStateTrackerState),
-    (Token("network:in6_addr"),                                Decoder::Ipv6),
-    (Token("network:in_addr"),                                 Decoder::Ipv4),
-    (Token("network:sockaddr"),                                Decoder::Sockaddr),
-    (Token("time_t"),                                          Decoder::Time),
-    (Token("mdns:dns.idflags"),                                Decoder::DnsIdFlags),
-    (Token("mdns:dnshdr"),                                     Decoder::DnsHeader),
-    (Token("mdns:rrtype"),                                     Decoder::DnsRecordType),
-    (Token("mdns:nreason"),                                    Decoder::DnsReason),
-    (Token("mdns:protocol"),                                   Decoder::DnsProtocol),
-    (Token("mdns:dns.counts"),                                 Decoder::DnsCounts),
-    (Token("mdns:addrmv_upper"),                               Decoder::DnsAddRmvUpper),
-    (Token("mdns:addrmv"),                                     Decoder::DnsAddRmv),
-    (Token("mdns:yesno"),                                      Decoder::DnsYesNo),
-    (Token("mdns:acceptable"),                                 Decoder::DnsAcceptable),
-    (Token("location:IOMessage"),                              Decoder::IoMessage),
-    (Token("mdns:gaiopts"),                                    Decoder::DnsGetAddrInfoOpts),
-    (Token("mdnsresponder:domain_name"),                       Decoder::DnsDomainName),
-    (Token("mdnsresponder:mac_addr"),                          Decoder::DnsMacAddr),
-    (Token("mdnsresponder:ip_addr"),                           Decoder::DnsIpAddr),
-    (Token("mdns:rd.svcb"),                                    Decoder::DnsSvcbRecord),
-];
-
-/// The decoder selected by `annotation`, if any.
+/// The decoder selected by `annotation`, if any: the decoder of its first token that has
+/// one. Tokens are comma-separated (`public, uuid_t` has the tokens `public` and `uuid_t`).
 pub(crate) fn find_decoder(annotation: &str) -> Option<Decoder> {
-    DECODERS
-        .iter()
-        .find(|(pattern, _)| pattern.matches(annotation))
-        .map(|&(_, decoder)| decoder)
+    annotation
+        .split(',')
+        .find_map(|token| decoder_for(token.trim()))
+}
+
+/// The decoder selected by an annotation token, if any.
+fn decoder_for(token: &str) -> Option<Decoder> {
+    Some(match token {
+        // Privacy keywords: they select no decoder, the value is formatted as usual.
+        "public" | "private" | "sensitive" => return None,
+        "BOOL" => Decoder::UpBool,
+        "bool" => Decoder::LoBool,
+        "uuid_t" => Decoder::Uuid,
+        "darwin.errno" | "errno" => Decoder::Errno,
+        "mach.errno" => Decoder::MachErrno,
+        "darwin.mode" => Decoder::Permission,
+        "odtypes:ODError" => Decoder::OdError,
+        "odtypes:mbridtype" => Decoder::MemberIdType,
+        "odtypes:mbr_details" => Decoder::MemberDetails,
+        "odtypes:nt_sid_t" => Decoder::SidDetails,
+        "location:CLClientAuthorizationStatus" => Decoder::ClientAuthorizationStatus,
+        "location:CLDaemonStatus_Type::Reachability" => Decoder::DaemonStatusType,
+        "location:CLSubHarvesterIdentifier" => Decoder::SubharvesterIdentifier,
+        "location:SqliteResult" => Decoder::SqliteError,
+        "location:_CLClientManagerStateTrackerState" => Decoder::ClientManagerStateTrackerState,
+        "location:_CLLocationManagerStateTrackerState" => Decoder::LocationManagerStateTrackerState,
+        "network:in6_addr" => Decoder::Ipv6,
+        "network:in_addr" => Decoder::Ipv4,
+        "network:sockaddr" => Decoder::Sockaddr,
+        "time_t" => Decoder::Time,
+        "mdns:dns.idflags" => Decoder::DnsIdFlags,
+        "mdns:dnshdr" => Decoder::DnsHeader,
+        "mdns:rrtype" => Decoder::DnsRecordType,
+        "mdns:nreason" => Decoder::DnsReason,
+        "mdns:protocol" => Decoder::DnsProtocol,
+        "mdns:dns.counts" => Decoder::DnsCounts,
+        "mdns:addrmv_upper" => Decoder::DnsAddRmvUpper,
+        "mdns:addrmv" => Decoder::DnsAddRmv,
+        "mdns:yesno" => Decoder::DnsYesNo,
+        "mdns:acceptable" => Decoder::DnsAcceptable,
+        "location:IOMessage" => Decoder::IoMessage,
+        "mdns:gaiopts" => Decoder::DnsGetAddrInfoOpts,
+        "mdnsresponder:domain_name" => Decoder::DnsDomainName,
+        "mdnsresponder:mac_addr" => Decoder::DnsMacAddr,
+        "mdnsresponder:ip_addr" => Decoder::DnsIpAddr,
+        "mdns:rd.svcb" => Decoder::DnsSvcbRecord,
+        _ => return None,
+    })
 }
 
 impl Decoder {
-    /// Write the decoded `value` (or the decoder's error) to `out` and return `true`.
-    /// Returns `false` without writing if there is nothing to decode.
-    pub(crate) fn write(self, out: &mut String, value: &RawItemValue<'_>) -> bool {
+    /// Write the decoded `value` (or the decoder's error) to `out`.
+    pub(crate) fn write(self, out: &mut String, value: &RawItemValue<'_>) {
         let result = match self {
-            Self::Privacy => return false,
             Self::UpBool => Ok(Decoded::UpBool(is_zero(value))),
             Self::LoBool => Ok(Decoded::LoBool(is_zero(value))),
             Self::Errno => expect_integer(value, "errno")
@@ -352,7 +322,6 @@ impl Decoder {
                 .map(Decoded::DnsSvcbRecord),
         };
         write_result(out, result);
-        true
     }
 }
 

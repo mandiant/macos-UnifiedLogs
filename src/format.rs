@@ -42,8 +42,11 @@ fn decode_annotation(out: &mut String, annotation: &str, item: &RawFirehoseItem<
         return true;
     }
 
-    crate::decoders::decoder::find_decoder(annotation)
-        .is_some_and(|decoder| decoder.write(out, &item.value))
+    let Some(decoder) = crate::decoders::decoder::find_decoder(annotation) else {
+        return false;
+    };
+    decoder.write(out, &item.value);
+    true
 }
 
 // ---------------------------------------------------------------------------
@@ -1218,7 +1221,8 @@ mod tests {
         #[rustfmt::skip]
         let cases: &[(&str, RawItemValue<'static>, Option<&str>)] = &[
             // Annotation matching
-            ("BOOL, bool", I64(0), Some("NO")), // `BOOL` is checked before `bool`
+            ("BOOL, bool", I64(0), Some("NO")), // the first token with a decoder selects it
+            ("bool, BOOL", I64(0), Some("false")),
             ("public, bool, name=state", I64(1), Some("true")),
             ("public, errno", I64(2), Some("No such file or directory")), // any token can select a decoder
             ("public, boolean", I64(1), None), // a token must match exactly, not a part of it
