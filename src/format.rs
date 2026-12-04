@@ -300,7 +300,7 @@ fn apply_int_format(output: &mut String, n: i64, spec: &FormatSpec) {
             // Zero-pad: sign before zeros
             if n < 0 {
                 output.push('-');
-                let digits = &formatted[1..]; // skip '-'
+                let digits = formatted.strip_prefix('-').unwrap_or(&formatted);
                 let pad = spec.width - 1 - digits.len() - plus.len();
                 output.push_str(plus);
                 for _ in 0..pad {
@@ -407,7 +407,7 @@ fn apply_octal_format(output: &mut String, n: i64, spec: &FormatSpec) {
             output.push_str(plus);
             if spec.alternate {
                 output.push_str("0o");
-                let digits = &oct_str[2..]; // skip "0o"
+                let digits = oct_str.strip_prefix("0o").unwrap_or(&oct_str);
                 for _ in 0..spec.width.saturating_sub(plus.len() + 2 + digits.len()) {
                     output.push('0');
                 }
@@ -457,7 +457,7 @@ fn apply_float_format(output: &mut String, f: f64, spec: &FormatSpec) {
             // Sign before zeros
             if f < 0.0 {
                 output.push('-');
-                let digits = &formatted[1..]; // skip '-'
+                let digits = formatted.strip_prefix('-').unwrap_or(&formatted);
                 output.push_str(plus);
                 for _ in 0..spec.width.saturating_sub(1 + plus.len() + digits.len()) {
                     output.push('0');

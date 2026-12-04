@@ -64,10 +64,7 @@ pub(crate) fn take_array<const N: usize>(input: &[u8]) -> nom::IResult<&[u8], [u
 pub(crate) fn utf8_str(data: &[u8]) -> &str {
     std::str::from_utf8(data)
         .inspect_err(|err| warn!("{err}"))
-        .map(|s| match s.find('\0') {
-            Some(pos) => &s[..pos],
-            None => s,
-        })
+        .map(|s| s.split_once('\0').map_or(s, |(head, _)| head))
         .unwrap_or(INVALID_UTF8)
 }
 
