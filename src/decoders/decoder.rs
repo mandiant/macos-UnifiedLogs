@@ -118,8 +118,9 @@ impl fmt::Display for Decoded {
 /// How an annotation selects a decoder.
 #[derive(Debug, Clone, Copy)]
 enum Pattern {
-    /// The annotation contains this text.
-    Contains(&'static str),
+    /// One of the annotation's comma-separated tokens is exactly this text
+    /// (`public, uuid_t` has the tokens `public` and `uuid_t`).
+    Token(&'static str),
     /// The annotation is exactly this text.
     Exact(&'static str),
 }
@@ -127,13 +128,16 @@ enum Pattern {
 impl Pattern {
     fn matches(self, annotation: &str) -> bool {
         match self {
-            Contains(text) => annotation.contains(text),
+            // `contains` first: a fast rejection for most rows.
+            Token(text) => {
+                annotation.contains(text) && annotation.split(',').any(|token| token.trim() == text)
+            }
             Exact(text) => annotation == text,
         }
     }
 }
 
-use Pattern::{Contains, Exact};
+use Pattern::{Exact, Token};
 
 /// A decoder for annotated values, selected by [`find_decoder`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,44 +190,43 @@ const DECODERS: &[(Pattern, Decoder)] = &[
     (Exact("public"),                                          Decoder::Privacy),
     (Exact("private"),                                         Decoder::Privacy),
     (Exact("sensitive"),                                       Decoder::Privacy),
-    (Contains("BOOL"),                                         Decoder::UpBool),
-    (Contains("bool"),                                         Decoder::LoBool),
-    (Contains("uuid_t"),                                       Decoder::Uuid),
-    (Contains("darwin.errno"),                                 Decoder::Errno),
-    (Contains("mach.errno"),                                   Decoder::MachErrno),
-    (Exact("errno"),                                           Decoder::Errno),
-    (Contains("%{errno"),                                      Decoder::Errno),
-    (Contains("darwin.mode"),                                  Decoder::Permission),
-    (Contains("odtypes:ODError"),                              Decoder::OdError),
-    (Contains("odtypes:mbridtype"),                            Decoder::MemberIdType),
-    (Contains("odtypes:mbr_details"),                          Decoder::MemberDetails),
-    (Contains("odtypes:nt_sid_t"),                             Decoder::SidDetails),
-    (Contains("location:CLClientAuthorizationStatus"),         Decoder::ClientAuthorizationStatus),
-    (Contains("location:CLDaemonStatus_Type::Reachability"),   Decoder::DaemonStatusType),
-    (Contains("location:CLSubHarvesterIdentifier"),            Decoder::SubharvesterIdentifier),
-    (Contains("location:SqliteResult"),                        Decoder::SqliteError),
-    (Contains("location:_CLClientManagerStateTrackerState"),   Decoder::ClientManagerStateTrackerState),
-    (Contains("location:_CLLocationManagerStateTrackerState"), Decoder::LocationManagerStateTrackerState),
-    (Contains("network:in6_addr"),                             Decoder::Ipv6),
-    (Contains("network:in_addr"),                              Decoder::Ipv4),
-    (Contains("network:sockaddr"),                             Decoder::Sockaddr),
-    (Contains("time_t"),                                       Decoder::Time),
-    (Contains("mdns:dns.idflags"),                             Decoder::DnsIdFlags),
-    (Contains("mdns:dnshdr"),                                  Decoder::DnsHeader),
-    (Contains("mdns:rrtype"),                                  Decoder::DnsRecordType),
-    (Contains("mdns:nreason"),                                 Decoder::DnsReason),
-    (Contains("mdns:protocol"),                                Decoder::DnsProtocol),
-    (Contains("mdns:dns.counts"),                              Decoder::DnsCounts),
-    (Contains("mdns:addrmv_upper"),                            Decoder::DnsAddRmvUpper),
-    (Contains("mdns:addrmv"),                                  Decoder::DnsAddRmv),
-    (Contains("mdns:yesno"),                                   Decoder::DnsYesNo),
-    (Contains("mdns:acceptable"),                              Decoder::DnsAcceptable),
-    (Contains("location:IOMessage"),                           Decoder::IoMessage),
-    (Contains("mdns:gaiopts"),                                 Decoder::DnsGetAddrInfoOpts),
-    (Contains("mdnsresponder:domain_name"),                    Decoder::DnsDomainName),
-    (Contains("mdnsresponder:mac_addr"),                       Decoder::DnsMacAddr),
-    (Contains("mdnsresponder:ip_addr"),                        Decoder::DnsIpAddr),
-    (Contains("mdns:rd.svcb"),                                 Decoder::DnsSvcbRecord),
+    (Token("BOOL"),                                            Decoder::UpBool),
+    (Token("bool"),                                            Decoder::LoBool),
+    (Token("uuid_t"),                                          Decoder::Uuid),
+    (Token("darwin.errno"),                                    Decoder::Errno),
+    (Token("mach.errno"),                                      Decoder::MachErrno),
+    (Token("errno"),                                           Decoder::Errno),
+    (Token("darwin.mode"),                                     Decoder::Permission),
+    (Token("odtypes:ODError"),                                 Decoder::OdError),
+    (Token("odtypes:mbridtype"),                               Decoder::MemberIdType),
+    (Token("odtypes:mbr_details"),                             Decoder::MemberDetails),
+    (Token("odtypes:nt_sid_t"),                                Decoder::SidDetails),
+    (Token("location:CLClientAuthorizationStatus"),            Decoder::ClientAuthorizationStatus),
+    (Token("location:CLDaemonStatus_Type::Reachability"),      Decoder::DaemonStatusType),
+    (Token("location:CLSubHarvesterIdentifier"),               Decoder::SubharvesterIdentifier),
+    (Token("location:SqliteResult"),                           Decoder::SqliteError),
+    (Token("location:_CLClientManagerStateTrackerState"),      Decoder::ClientManagerStateTrackerState),
+    (Token("location:_CLLocationManagerStateTrackerState"),    Decoder::LocationManagerStateTrackerState),
+    (Token("network:in6_addr"),                                Decoder::Ipv6),
+    (Token("network:in_addr"),                                 Decoder::Ipv4),
+    (Token("network:sockaddr"),                                Decoder::Sockaddr),
+    (Token("time_t"),                                          Decoder::Time),
+    (Token("mdns:dns.idflags"),                                Decoder::DnsIdFlags),
+    (Token("mdns:dnshdr"),                                     Decoder::DnsHeader),
+    (Token("mdns:rrtype"),                                     Decoder::DnsRecordType),
+    (Token("mdns:nreason"),                                    Decoder::DnsReason),
+    (Token("mdns:protocol"),                                   Decoder::DnsProtocol),
+    (Token("mdns:dns.counts"),                                 Decoder::DnsCounts),
+    (Token("mdns:addrmv_upper"),                               Decoder::DnsAddRmvUpper),
+    (Token("mdns:addrmv"),                                     Decoder::DnsAddRmv),
+    (Token("mdns:yesno"),                                      Decoder::DnsYesNo),
+    (Token("mdns:acceptable"),                                 Decoder::DnsAcceptable),
+    (Token("location:IOMessage"),                              Decoder::IoMessage),
+    (Token("mdns:gaiopts"),                                    Decoder::DnsGetAddrInfoOpts),
+    (Token("mdnsresponder:domain_name"),                       Decoder::DnsDomainName),
+    (Token("mdnsresponder:mac_addr"),                          Decoder::DnsMacAddr),
+    (Token("mdnsresponder:ip_addr"),                           Decoder::DnsIpAddr),
+    (Token("mdns:rd.svcb"),                                    Decoder::DnsSvcbRecord),
 ];
 
 /// The decoder selected by `annotation`, if any.

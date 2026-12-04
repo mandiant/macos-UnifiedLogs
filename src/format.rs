@@ -1220,8 +1220,8 @@ mod tests {
             // Annotation matching
             ("BOOL, bool", I64(0), Some("NO")), // `BOOL` is checked before `bool`
             ("public, bool, name=state", I64(1), Some("true")),
-            ("%{errno", I64(2), Some("No such file or directory")), // dead pattern: an annotation never contains `%{`
-            ("public, errno", I64(2), None), // plain `errno` must be the whole annotation
+            ("public, errno", I64(2), Some("No such file or directory")), // any token can select a decoder
+            ("public, boolean", I64(1), None), // a token must match exactly, not a part of it
             // Empty-like values
             ("network:sockaddr", Pending, Some("<NULL>")),
             ("network:sockaddr", Null, Some("<NULL>")),
