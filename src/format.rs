@@ -247,8 +247,13 @@ fn apply_string_format(output: &mut String, s: &str, spec: &FormatSpec) {
         spec.precision
     };
 
+    // The precision counts bytes, as in C: stop before a character it would cut.
     let displayed = if spec.has_precision && effective_precision < s.len() {
-        &s[..effective_precision]
+        let end = (0..=effective_precision)
+            .rev()
+            .find(|&end| s.is_char_boundary(end))
+            .unwrap_or(0);
+        s.get(..end).unwrap_or_default()
     } else {
         s
     };
@@ -1049,6 +1054,9 @@ mod tests {
     #[test_case("%-10s|", "hi"     => "hi        |" ; "left justify")]
     #[test_case("%.3s", "hello"    => "hel" ; "string precision")]
     #[test_case("%.0s", "hello"    => "hello" ; "zero string precision")]
+    #[test_case("%.2s", "aé"       => "a" ; "string precision inside a character")]
+    #[test_case("%.1s", "é"        => "" ; "string precision inside the first character")]
+    #[test_case("%.3s", "aé"       => "aé" ; "string precision after a character")]
     #[test_case("%{public}s", "hi" => "hi" ; "apple public")]
     #[test_case("value: %@", "objc_value" => "value: objc_value" ; "at sign")]
     #[test_case(
