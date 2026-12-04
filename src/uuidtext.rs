@@ -78,20 +78,23 @@ impl<'a> RawUUIDText<'a> {
     /// Iterates entries to find which range contains `offset`, then extracts
     /// the null-terminated string from `footer_data` at the corresponding position.
     pub fn format_string(&self, offset: u64) -> Option<&'a str> {
-        let mut footer_pos: u32 = 0;
+        let mut footer_pos: u64 = 0;
         for entry in &self.entries {
             if u64::from(entry.range_start_offset) > offset {
-                footer_pos += entry.entry_size;
+                footer_pos += u64::from(entry.entry_size);
                 continue;
             }
 
-            let local_offset = (offset - u64::from(entry.range_start_offset)) as u32;
-            let data_start = (local_offset + footer_pos) as usize;
+            let local_offset = offset - u64::from(entry.range_start_offset);
+            let data_start =
+                usize::try_from(local_offset.saturating_add(footer_pos)).unwrap_or(usize::MAX);
 
             let data = match self.footer_data.get(data_start..) {
-                Some(data) if !data.is_empty() && local_offset <= entry.entry_size => data,
+                Some(data) if !data.is_empty() && local_offset <= u64::from(entry.entry_size) => {
+                    data
+                }
                 _ => {
-                    footer_pos += entry.entry_size;
+                    footer_pos += u64::from(entry.entry_size);
                     continue;
                 }
             };
@@ -104,9 +107,9 @@ impl<'a> RawUUIDText<'a> {
 }
 
 fn parse_image_path<'a>(entries: &[RawUUIDTextEntry], footer_data: &'a [u8]) -> Option<&'a str> {
-    let total: u32 = entries.iter().map(|e| e.entry_size).sum();
+    let total: u64 = entries.iter().map(|e| u64::from(e.entry_size)).sum();
     let data = footer_data
-        .get(total as usize..)
+        .get(usize::try_from(total).ok()?..)
         .filter(|d| !d.is_empty())?;
     let (_, path) = utf8_str_from_cstring(data).ok()?;
     Some(path)
@@ -178,6 +181,41 @@ mod tests {
             "Expected absolute path, got: {image_path}"
         );
         Ok(())
+    }
+
+    /// A `UUIDText` file with these `(range_start_offset, entry_size)` entries and footer.
+    fn uuidtext(entries: &[(u32, u32)], footer: &[u8]) -> Vec<u8> {
+        let mut data = Vec::new();
+        for n in [UUIDTEXT_SIGNATURE, 2, 1, entries.len() as u32] {
+            data.extend_from_slice(&n.to_le_bytes());
+        }
+        for &(range_start_offset, entry_size) in entries {
+            data.extend_from_slice(&range_start_offset.to_le_bytes());
+            data.extend_from_slice(&entry_size.to_le_bytes());
+        }
+        data.extend_from_slice(footer);
+        data
+    }
+
+    #[test]
+    fn test_format_string_offset_past_u32() {
+        let buffer = uuidtext(&[(0, 8)], b"fmt\0/path\0");
+        let (_, result) = RawUUIDText::parse(&buffer).unwrap();
+
+        assert_eq!(result.format_string(0), Some("fmt"));
+        // 2^32 past the range start: not in the range, even if it wraps to 0 as a `u32`.
+        assert_eq!(result.format_string(1 << 32), None);
+    }
+
+    #[test]
+    fn test_format_string_footer_position_past_u32() {
+        let buffer = uuidtext(&[(100, u32::MAX), (0, 8)], b"fmt\0/path\0");
+        let (_, result) = RawUUIDText::parse(&buffer).unwrap();
+
+        // The second entry's data starts at `u32::MAX`, past the footer: no string, even if
+        // its position wraps around to 0 as a `u32`.
+        assert_eq!(result.format_string(1), None);
+        assert_eq!(result.image_path(), None);
     }
 
     #[test]
