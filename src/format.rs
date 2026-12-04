@@ -1254,6 +1254,7 @@ mod tests {
             // darwin.errno
             ("darwin.errno", I64(1), Some("Operation not permitted")),
             ("darwin.errno", U64(1), Some("Operation not permitted")),
+            ("darwin.errno", U64(u64::MAX), Some("Restart syscall")), // a logged -1, as `%d` prints it
             ("darwin.errno", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer")),
             ("darwin.errno", Str("2"), Some("No such file or directory")),
             ("darwin.errno", Str("abc"), Some("Unexpected value type: expected an integer")),

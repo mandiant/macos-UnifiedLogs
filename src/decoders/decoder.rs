@@ -355,11 +355,12 @@ const EXPECTED_BYTES: &str = "Unexpected value type: expected bytes";
 /// The value as an integer, if it is one.
 ///
 /// A string counts as an integer only if it is written exactly as one (`"2"`, not `"02"`),
-/// as when these decoders matched value strings. An unsigned integer beyond `i64` does not.
+/// as when these decoders matched value strings. A `U64` is reinterpreted as signed, as `%d`
+/// does: trace entries store 8-byte values as `U64`, so a logged -1 arrives as `u64::MAX`.
 fn integer(value: &RawItemValue<'_>) -> Option<i64> {
     match value {
         RawItemValue::I64(n) => Some(*n),
-        RawItemValue::U64(n) => i64::try_from(*n).ok(),
+        RawItemValue::U64(n) => Some(n.cast_signed()),
         RawItemValue::Str(s) => s.parse::<i64>().ok().filter(|n| n.to_string() == *s),
         RawItemValue::Bytes(_)
         | RawItemValue::Empty
