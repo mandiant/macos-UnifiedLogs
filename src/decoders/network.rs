@@ -20,7 +20,7 @@ use tracing::warn;
 pub(crate) fn ipv_six(input: &[u8]) -> Result<Ipv6Addr, DecoderError<'_>> {
     let (_, result) = get_ip_six(input).map_err(|_| DecoderError::Parse {
         input,
-        parser_name: "ipv vix",
+        parser_name: "ipv six",
         message: "Failed to get ipv6",
     })?;
 
@@ -46,7 +46,7 @@ pub(crate) fn sockaddr(input: &[u8]) -> Result<SockaddrData, DecoderError<'_>> {
 
     let (_, result) = get_sockaddr_data(input).map_err(|_| DecoderError::Parse {
         input,
-        parser_name: "ipv four",
+        parser_name: "sock addr",
         message: "Failed to get sockaddr structure",
     })?;
 

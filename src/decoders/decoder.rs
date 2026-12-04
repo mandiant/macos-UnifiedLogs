@@ -33,7 +33,7 @@ use super::{
     uuid::parse_uuid,
 };
 use crate::chunks::firehose::item::RawItemValue;
-use crate::helpers::{encode_standard, format_uuid};
+use crate::helpers::format_uuid;
 use std::fmt::Write;
 use std::str::FromStr;
 use uuid::Uuid;
@@ -245,110 +245,78 @@ impl Decoder {
             Self::Privacy => return false,
             Self::UpBool => Ok(Decoded::UpBool(is_zero(value))),
             Self::LoBool => Ok(Decoded::LoBool(is_zero(value))),
-            Self::Errno => Ok(Decoded::Errno(
-                integer(value).map_or_else(Errno::Unknown, errno_codes),
-            )),
-            Self::MachErrno => Ok(Decoded::MachErrno(
-                integer(value).map_or_else(MachErrno::Unknown, mach_codes),
-            )),
+            Self::Errno => expect_integer(value, "errno")
+                .map(errno_codes)
+                .map(Decoded::Errno),
+            Self::MachErrno => expect_integer(value, "mach errno")
+                .map(mach_codes)
+                .map(Decoded::MachErrno),
             // Not an integer: no bits set.
             Self::Permission => Ok(Decoded::Permission(FileMode(integer(value).unwrap_or(0)))),
-            Self::Uuid => bytes(value, "parse uuid", "Failed to base64 decode uuid data")
+            Self::Uuid => bytes(value, "parse uuid")
                 .and_then(parse_uuid)
                 .map(Decoded::Uuid),
-            Self::Ipv6 => bytes(value, "ipv vix", "Failed to base64 decode ipv6 data")
+            Self::Ipv6 => bytes(value, "ipv six")
                 .and_then(ipv_six)
                 .map(|ip| Decoded::IpAddr(ip.into())),
-            Self::Ipv4 => bytes(value, "ipv four", "Failed to base64 decode ipv4 data")
+            Self::Ipv4 => bytes(value, "ipv four")
                 .and_then(ipv_four)
                 .map(|ip| Decoded::IpAddr(ip.into())),
-            Self::Sockaddr => bytes(value, "sock addr", "Failed to bas64 decode sockaddr data")
+            Self::Sockaddr => bytes(value, "sock addr")
                 .and_then(sockaddr)
                 .map(Decoded::SockaddrData),
             Self::Time => number(value, "parse time", "Failed to parse timestamp")
                 .and_then(parse_time)
                 .map(Decoded::LocalDateTime),
-            Self::OdError => Ok(Decoded::OdError(
-                integer(value).map_or_else(OdError::Unknown, errors),
-            )),
-            Self::MemberIdType => Ok(Decoded::MemberIdType(
-                integer(value).map_or_else(MemberIdType::UNKNOWN, member_id_type),
-            )),
-            Self::MemberDetails => bytes(
-                value,
-                "member details",
-                "Failed to base64 decode open directory member details data",
-            )
-            .and_then(member_details)
-            .map(Decoded::MemberDetails),
-            Self::SidDetails => bytes(
-                value,
-                "sid details",
-                "Failed to base64 decode open directory SID details data",
-            )
-            .and_then(sid_details)
-            .map(Decoded::SidDetails),
-            Self::ClientAuthorizationStatus => code(
-                value,
-                "client authorization status",
-                "Unknown Core Location client authorization status",
-            )
-            .and_then(client_authorization_status)
-            .map(Decoded::ClientAuthorizationStatus),
-            Self::DaemonStatusType => code(
-                value,
-                "daemon status type",
-                "Unknown Core Location daemon status type",
-            )
-            .and_then(daemon_status_type)
-            .map(Decoded::DaemonStatusType),
-            Self::SubharvesterIdentifier => code(
-                value,
-                "subharvester identifier",
-                "Unknown Core Location subhaverster identifier type",
-            )
-            .and_then(subharvester_identifier)
-            .map(Decoded::SubharvesterIdentifier),
-            Self::IoMessage => code(value, "io message", "Unknown IO Message")
+            Self::OdError => expect_integer(value, "open directory error")
+                .map(errors)
+                .map(Decoded::OdError),
+            Self::MemberIdType => expect_integer(value, "member id type")
+                .map(member_id_type)
+                .map(Decoded::MemberIdType),
+            Self::MemberDetails => bytes(value, "member details")
+                .and_then(member_details)
+                .map(Decoded::MemberDetails),
+            Self::SidDetails => bytes(value, "sid details")
+                .and_then(sid_details)
+                .map(Decoded::SidDetails),
+            Self::ClientAuthorizationStatus => expect_integer(value, "client authorization status")
+                .and_then(client_authorization_status)
+                .map(Decoded::ClientAuthorizationStatus),
+            Self::DaemonStatusType => expect_integer(value, "daemon status type")
+                .and_then(daemon_status_type)
+                .map(Decoded::DaemonStatusType),
+            Self::SubharvesterIdentifier => expect_integer(value, "subharvester identifier")
+                .and_then(subharvester_identifier)
+                .map(Decoded::SubharvesterIdentifier),
+            Self::IoMessage => expect_integer(value, "io message")
                 .and_then(io_message)
                 .map(Decoded::IoMessage),
-            Self::SqliteError => bytes(
-                value,
-                "sqlite location",
-                "Failed to base64 decode sqlite details",
-            )
-            .and_then(sqlite_location)
-            .map(Decoded::SqliteError),
-            Self::ClientManagerStateTrackerState => bytes(
-                value,
-                "client manager state tracker state",
-                "Failed to base64 decode client manager tracker state",
-            )
-            .and_then(client_manager_state_tracker_state)
-            .map(Decoded::LocationStateTrackerData),
-            Self::LocationManagerStateTrackerState => bytes(
-                value,
-                "location manager state tracker state",
-                "Failed to base64 decode logon manager trackder data",
-            )
-            .and_then(location_manager_state_tracker_state)
-            .map(Decoded::LocationTrackerState),
-            Self::DnsRecordType => code(value, "dns records", "Unknown DNS Resource Record Type")
+            Self::SqliteError => bytes(value, "sqlite location")
+                .and_then(sqlite_location)
+                .map(Decoded::SqliteError),
+            Self::ClientManagerStateTrackerState => {
+                bytes(value, "client manager state tracker state")
+                    .and_then(client_manager_state_tracker_state)
+                    .map(Decoded::LocationStateTrackerData)
+            }
+            Self::LocationManagerStateTrackerState => {
+                bytes(value, "location manager state tracker state")
+                    .and_then(location_manager_state_tracker_state)
+                    .map(Decoded::LocationTrackerState)
+            }
+            Self::DnsRecordType => expect_integer(value, "dns records")
                 .and_then(dns_records)
                 .map(Decoded::DnsRecordType),
-            Self::DnsReason => code(value, "dns reason", "Unknown DNS Reason")
+            Self::DnsReason => expect_integer(value, "dns reason")
                 .and_then(dns_reason)
                 .map(Decoded::DnsReason),
-            Self::DnsProtocol => code(value, "dns protocol", "Unknown DNS Protocol")
+            Self::DnsProtocol => expect_integer(value, "dns protocol")
                 .and_then(dns_protocol)
                 .map(Decoded::DnsProtocol),
-            Self::DnsGetAddrInfoOpts => code(
-                value,
-                "dns getaddrinfo opts",
-                "Unknown DNS getaddrinfo options",
-            )
-            .and_then(dns_getaddrinfo_opts)
-            .map(Decoded::DnsGetAddrInfoOpts),
+            Self::DnsGetAddrInfoOpts => expect_integer(value, "dns getaddrinfo opts")
+                .and_then(dns_getaddrinfo_opts)
+                .map(Decoded::DnsGetAddrInfoOpts),
             Self::DnsIdFlags => number(value, "dns id flags", "Failed to convert ID Flags to int")
                 .and_then(dns_idflags)
                 .map(Decoded::DnsIdFlags),
@@ -367,41 +335,21 @@ impl Decoder {
             Self::DnsAcceptable => Ok(Decoded::DnsAcceptable(
                 integer(value).map_or(DnsAcceptable::Acceptable, dns_acceptable),
             )),
-            Self::DnsHeader => bytes(
-                value,
-                "dns header",
-                "Failed to base64 decode DNS header details",
-            )
-            .and_then(parse_dns_header)
-            .map(Decoded::DnsHeader),
-            Self::DnsDomainName => bytes(
-                value,
-                "dns domain name",
-                "Failed to base64 decode DNS name details",
-            )
-            .and_then(get_domain_name)
-            .map(Decoded::DnsDomainName),
-            Self::DnsMacAddr => bytes(
-                value,
-                "dns mac address",
-                "Failed to base64 decode DNS mac address details",
-            )
-            .and_then(get_dns_mac_addr)
-            .map(Decoded::DnsMacAddr),
-            Self::DnsIpAddr => bytes(
-                value,
-                "dns ip address",
-                "Failed to base64 decode DNS ip address details",
-            )
-            .and_then(dns_ip_addr)
-            .map(Decoded::IpAddr),
-            Self::DnsSvcbRecord => bytes(
-                value,
-                "dns service binding",
-                "Failed to base64 decode DNS svcb details",
-            )
-            .and_then(get_service_binding)
-            .map(Decoded::DnsSvcbRecord),
+            Self::DnsHeader => bytes(value, "dns header")
+                .and_then(parse_dns_header)
+                .map(Decoded::DnsHeader),
+            Self::DnsDomainName => bytes(value, "dns domain name")
+                .and_then(get_domain_name)
+                .map(Decoded::DnsDomainName),
+            Self::DnsMacAddr => bytes(value, "dns mac address")
+                .and_then(get_dns_mac_addr)
+                .map(Decoded::DnsMacAddr),
+            Self::DnsIpAddr => bytes(value, "dns ip address")
+                .and_then(dns_ip_addr)
+                .map(Decoded::IpAddr),
+            Self::DnsSvcbRecord => bytes(value, "dns service binding")
+                .and_then(get_service_binding)
+                .map(Decoded::DnsSvcbRecord),
         };
         write_result(out, result);
         true
@@ -430,48 +378,44 @@ fn is_zero(value: &RawItemValue<'_>) -> bool {
     }
 }
 
-/// The value as an integer, for the integer decoders.
+/// The error for a value whose type the decoder does not read.
+const EXPECTED_INTEGER: &str = "Unexpected value type: expected an integer";
+/// The error for a value whose type the decoder does not read.
+const EXPECTED_BYTES: &str = "Unexpected value type: expected bytes";
+
+/// The value as an integer, if it is one.
 ///
 /// A string counts as an integer only if it is written exactly as one (`"2"`, not `"02"`),
-/// as when these decoders matched value strings. Otherwise, returns the value string
-/// they saw instead, which their "unknown" messages quote.
-fn integer(value: &RawItemValue<'_>) -> Result<i64, String> {
+/// as when these decoders matched value strings. An unsigned integer beyond `i64` does not.
+fn integer(value: &RawItemValue<'_>) -> Option<i64> {
     match value {
-        RawItemValue::I64(n) => Ok(*n),
-        RawItemValue::U64(n) => i64::try_from(*n).map_err(|_| n.to_string()),
-        RawItemValue::Str(s) => match s.parse::<i64>() {
-            Ok(n) if n.to_string() == *s => Ok(n),
-            _ => Err((*s).to_string()),
-        },
-        // Bytes were base64-encoded into the value string.
-        RawItemValue::Bytes(bytes) => Err(encode_standard(bytes)),
-        RawItemValue::Empty
+        RawItemValue::I64(n) => Some(*n),
+        RawItemValue::U64(n) => i64::try_from(*n).ok(),
+        RawItemValue::Str(s) => s.parse::<i64>().ok().filter(|n| n.to_string() == *s),
+        RawItemValue::Bytes(_)
+        | RawItemValue::Empty
         | RawItemValue::Pending
         | RawItemValue::Null
-        | RawItemValue::Private { .. } => Err(String::new()),
+        | RawItemValue::Private { .. } => None,
     }
 }
 
-/// The value as an integer code, for the decoders that reject unknown codes.
-///
-/// Same rule as [`integer`]; a value that is not an integer is an unknown code: returns
-/// `message` from `parser_name`, as the decoder does for codes it does not know.
-fn code(
+/// The value as an integer, for the integer decoders: see [`integer`].
+fn expect_integer(
     value: &RawItemValue<'_>,
     parser_name: &'static str,
-    message: &'static str,
 ) -> Result<i64, DecoderError<'static>> {
-    integer(value).map_err(|_| DecoderError::Parse {
+    integer(value).ok_or(DecoderError::Parse {
         input: &[],
         parser_name,
-        message,
+        message: EXPECTED_INTEGER,
     })
 }
 
 /// The value as a number of type `T`, for the decoders that parsed the value string.
 ///
-/// A string is parsed as before. An integer converts if it fits in `T`, as its value string
-/// parsed. Otherwise, or for bytes and empty values, returns `message` from `parser_name`.
+/// A string is parsed as before. An integer converts if it fits in `T`. If either fails,
+/// returns `message` from `parser_name`.
 fn number<T>(
     value: &RawItemValue<'_>,
     parser_name: &'static str,
@@ -480,46 +424,38 @@ fn number<T>(
 where
     T: TryFrom<i64> + TryFrom<u64> + FromStr,
 {
-    let number = match value {
-        RawItemValue::I64(n) => T::try_from(*n).ok(),
-        RawItemValue::U64(n) => T::try_from(*n).ok(),
-        RawItemValue::Str(s) => s.parse().ok(),
+    let error = |message| DecoderError::Parse {
+        input: &[],
+        parser_name,
+        message,
+    };
+    match value {
+        RawItemValue::I64(n) => T::try_from(*n).map_err(|_| error(message)),
+        RawItemValue::U64(n) => T::try_from(*n).map_err(|_| error(message)),
+        RawItemValue::Str(s) => s.parse().map_err(|_| error(message)),
         RawItemValue::Bytes(_)
         | RawItemValue::Empty
         | RawItemValue::Pending
         | RawItemValue::Null
-        | RawItemValue::Private { .. } => None,
-    };
-    number.ok_or(DecoderError::Parse {
-        input: &[],
-        parser_name,
-        message,
-    })
+        | RawItemValue::Private { .. } => Err(error(EXPECTED_INTEGER)),
+    }
 }
 
 /// The value as bytes, for the bytes decoders. An empty value is zero bytes.
-///
-/// These decoders base64-decoded the value string: for an integer or a non-empty string,
-/// returns the error they gave when that failed, `message` from `parser_name`.
 fn bytes<'a>(
     value: &RawItemValue<'a>,
     parser_name: &'static str,
-    message: &'static str,
 ) -> Result<&'a [u8], DecoderError<'a>> {
     match value {
         RawItemValue::Bytes(bytes) => Ok(bytes),
-        // Decoding an empty value string gave zero bytes.
-        RawItemValue::Empty
-        | RawItemValue::Pending
-        | RawItemValue::Null
-        | RawItemValue::Str("") => Ok(&[]),
+        RawItemValue::Empty | RawItemValue::Pending | RawItemValue::Null => Ok(&[]),
         RawItemValue::I64(_)
         | RawItemValue::U64(_)
         | RawItemValue::Str(_)
         | RawItemValue::Private { .. } => Err(DecoderError::Parse {
             input: &[],
             parser_name,
-            message,
+            message: EXPECTED_BYTES,
         }),
     }
 }
