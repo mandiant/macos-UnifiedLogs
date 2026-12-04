@@ -55,9 +55,9 @@ pub fn visit_tracev3<'d, 's: 'd, O: VisitOutcome>(
     strings: &StringCatalog<'s, impl FileProvider>,
     oversize_cache: &OversizeCache<'_>,
     evidence: Rc<PathBuf>,
-    mut callback: impl for<'b> FnMut(LogEntry<'d, 'b>) -> O,
+    mut callback: impl for<'b> FnMut(&LogEntry<'d, 'b>) -> O,
 ) -> ControlFlow<()> {
-    let mut callback = move |entry: LogEntry<'d, '_>| callback(entry).into_flow();
+    let mut callback = move |entry: &LogEntry<'d, '_>| callback(entry).into_flow();
     let mut current_header: Option<RawHeaderChunk<'d>> = None;
     let mut current_catalog: Option<RawCatalogChunk<'d>> = None;
     let mut deferred_readers: Vec<ChunkSetReader<'d>> = Vec::new();
@@ -216,7 +216,7 @@ fn flush_deferred_entries<'d, 's: 'd>(
     resolver: &TimestampResolver,
     strings: &StringCatalog<'s, impl FileProvider>,
     evidence: &Rc<PathBuf>,
-    callback: &mut impl for<'b> FnMut(LogEntry<'d, 'b>) -> ControlFlow<()>,
+    callback: &mut impl for<'b> FnMut(&LogEntry<'d, 'b>) -> ControlFlow<()>,
 ) -> ControlFlow<()> {
     if deferred_readers.is_empty() {
         return ControlFlow::Continue(());
@@ -265,7 +265,7 @@ fn flush_deferred_entries<'d, 's: 'd>(
                     let pid = entry_info.map_or(0, |e| u64::from(e.pid));
                     let euid = entry_info.map_or(0, |e| e.effective_user_id);
 
-                    callback(LogEntry {
+                    callback(&LogEntry {
                         subsystem: Some(sd.subsystem),
                         category: None,
                         thread_id: sd.thread_id,
@@ -334,7 +334,7 @@ fn flush_deferred_entries<'d, 's: 'd>(
                     let pid = entry_info.map_or(0, |e| u64::from(e.pid));
                     let euid = entry_info.map_or(0, |e| e.effective_user_id);
 
-                    callback(LogEntry {
+                    callback(&LogEntry {
                         subsystem: None,
                         category: None,
                         thread_id: 0,
@@ -437,7 +437,7 @@ fn visit_firehose_entries<'d: 'b, 'b, 's: 'd>(
     oversize_cache: &'b OversizeCache<'_>,
     evidence: &Rc<PathBuf>,
     resolve_memo: &mut ResolveMemo<'s>,
-    callback: &mut impl FnMut(LogEntry<'d, 'b>) -> ControlFlow<()>,
+    callback: &mut impl FnMut(&LogEntry<'d, 'b>) -> ControlFlow<()>,
 ) -> ControlFlow<()> {
     let boot_uuid = header.boot_uuid;
     let timezone_name = extract_timezone_name(header.timezone_path);
@@ -524,7 +524,7 @@ fn visit_firehose_entries<'d: 'b, 'b, 's: 'd>(
                 let entry_info = catalog.get_process_info(fh.first_proc_id, fh.second_proc_id);
                 let (main_uuid, process) = main_process(entry_info, strings);
 
-                callback(LogEntry {
+                callback(&LogEntry {
                     subsystem: None,
                     category: None,
                     thread_id: entry.thread_id,
@@ -573,7 +573,7 @@ fn visit_firehose_entries<'d: 'b, 'b, 's: 'd>(
                     .get_euid(fh.first_proc_id, fh.second_proc_id)
                     .unwrap_or(0);
 
-                callback(LogEntry {
+                callback(&LogEntry {
                     subsystem: None,
                     category: None,
                     thread_id: entry.thread_id,
@@ -726,7 +726,7 @@ fn visit_firehose_entries<'d: 'b, 'b, 's: 'd>(
             .get_euid(fh.first_proc_id, fh.second_proc_id)
             .unwrap_or(0);
 
-        callback(LogEntry {
+        callback(&LogEntry {
             subsystem,
             category,
             thread_id: entry.thread_id,
@@ -780,7 +780,7 @@ fn emit_embedded_unknown_markers<'a: 'b, 'b>(
     timezone_name: &'a str,
     emitted_unknown_markers: &[(u64, u32, u16)],
     evidence: &Rc<PathBuf>,
-    callback: &mut impl FnMut(LogEntry<'a, 'b>) -> ControlFlow<()>,
+    callback: &mut impl FnMut(&LogEntry<'a, 'b>) -> ControlFlow<()>,
 ) -> ControlFlow<()> {
     const HEADER_SIZE: usize = 24;
 
@@ -827,7 +827,7 @@ fn emit_embedded_unknown_markers<'a: 'b, 'b>(
         .get_euid(fh.first_proc_id, fh.second_proc_id)
         .unwrap_or(0);
 
-    callback(LogEntry {
+    callback(&LogEntry {
         subsystem: None,
         category: None,
         thread_id,
