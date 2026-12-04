@@ -16,29 +16,9 @@ use base64::Engine;
 
 use super::chunks::firehose::item::{RawFirehoseItem, RawItemKind, RawItemValue};
 use super::decoders::darwin::errno_codes;
+use super::decoders::decoder::find_decoder;
 use std::borrow::Cow;
 use std::fmt::Write;
-
-// ---------------------------------------------------------------------------
-// Apple annotation decoder
-// ---------------------------------------------------------------------------
-
-/// Decode an Apple-annotated log value (e.g. `%{network:in_addr}d`, `%{uuid_t}s`).
-///
-/// Writes the decoded value (or the decoder's error) to `out` and returns `true`.
-/// Returns `false` without writing if no decoder applies: the caller then formats the
-/// value normally.
-fn decode_annotation(out: &mut String, annotation: &str, item: &RawFirehoseItem<'_>) -> bool {
-    if matches!(item.value, RawItemValue::Private { .. }) {
-        return false;
-    }
-
-    let Some(decoder) = crate::decoders::decoder::find_decoder(annotation) else {
-        return false;
-    };
-    decoder.write(out, &item.value);
-    true
-}
 
 // ---------------------------------------------------------------------------
 // FormatSpec
@@ -885,8 +865,10 @@ fn format_annotated_item(
         return;
     }
 
-    // Try apple decoder
-    if decode_annotation(result, annotation, item) {
+    // Apple decoder (e.g. `%{network:in_addr}d`, `%{uuid_t}s`): writes the decoded value
+    // or the decoder's error. Without one, the value is formatted normally.
+    if let Some(decoder) = find_decoder(annotation) {
+        decoder.write(result, &item.value);
         *item_index += 1;
         return;
     }
@@ -1094,6 +1076,9 @@ mod tests {
     fn test_private_item() {
         let result = format_message(Some("%{public}s"), &[private_item()]);
         assert_eq!(result, "<private>");
+        // A private value is never decoded.
+        let result = format_message(Some("%{bool}d"), &[private_item()]);
+        assert_eq!(result, "<private>");
     }
 
     #[test]
@@ -1204,13 +1189,16 @@ mod tests {
         );
     }
 
-    /// `decode_annotation` output as a string, `None` when no decoder applies.
+    /// What the annotation's decoder writes for the item, `None` when no decoder applies.
     fn decoded(annotation: &str, item: &RawFirehoseItem<'_>) -> Option<String> {
-        let mut out = String::new();
-        decode_annotation(&mut out, annotation, item).then_some(out)
+        find_decoder(annotation).map(|decoder| {
+            let mut out = String::new();
+            decoder.write(&mut out, &item.value);
+            out
+        })
     }
 
-    /// Pins what `decode_annotation` returns for each annotation and raw value.
+    /// Pins what the decoders write for each annotation and raw value.
     ///
     /// Each decoder gets its real value type first (from the test logarchives), then values
     /// of unexpected types: the old pipeline turned every value into a string before
@@ -1235,7 +1223,6 @@ mod tests {
             // No decoder
             ("public", Str("x"), None),
             ("private, sensitive", I64(1), None),
-            ("bool", Private { raw_item_type: 0x01 }, None),
             ("public, location:escape_only", Str("x"), None),
             ("signpost.description:begin_time", I64(1), None),
             // BOOL
