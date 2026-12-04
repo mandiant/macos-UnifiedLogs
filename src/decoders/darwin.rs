@@ -5,6 +5,7 @@
 // is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and limitations under the License.
 
+use std::fmt::{self, Write as _};
 use tracing::debug;
 
 #[derive(Debug, Clone, PartialEq, Eq, strum::Display)]
@@ -420,43 +421,52 @@ pub(crate) fn mach_codes(errno: i64) -> MachErrno {
     }
 }
 
-/// Parse UNIX permissions to string version.
+/// A Darwin file mode (`st_mode`), displayed as `ls -l` does: `0o40755` gives `drwxr-xr-x`.
 ///
-/// Reads the first three decimal digits of `mode` as the user, owner and group digits
-/// (8, 9 and a minus sign count as 0), as this decoder always has. Note that the logged
-/// value is the numeric mode: 448 (`0o700`) gives `-r--r-----`.
-pub(crate) fn permission(mode: i64) -> super::decoder::Decoded {
-    let permissions = mode.to_string();
-    let v = |v: char| match v {
-        '1' => 1_u8,
-        '2' => 2,
-        '3' => 3,
-        '4' => 4,
-        '5' => 5,
-        '6' => 6,
-        '7' => 7,
-        _ => 0,
-    };
+/// Apple documents `0o700` as `-rwx------`: a mode without file type bits is shown as a
+/// regular file. The setuid, setgid and sticky bits follow the `ls` convention
+/// (`s`/`S`, `t`/`T`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileMode(pub i64);
 
-    let mut chars = permissions.chars();
-    let user = chars.next().map(v).unwrap_or(0);
-    let owner = chars.next().map(v).unwrap_or(0);
-    let group = chars.next().map(v).unwrap_or(0);
-    super::decoder::Decoded::Permission(user, owner, group)
-}
-
-pub(crate) fn format_permission(user: u8, owner: u8, group: u8) -> String {
-    let v = |v: u8| match v {
-        1 => "--x",
-        2 => "-w-",
-        3 => "-wx",
-        4 => "r--",
-        5 => "r-x",
-        6 => "rw-",
-        7 => "rwx",
-        _ => "---",
-    };
-    format!("-{}{}{}", v(user), v(owner), v(group))
+impl fmt::Display for FileMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mode = self.0;
+        let file_type = match mode & 0o170_000 {
+            0 | 0o100_000 => '-',
+            0o040_000 => 'd',
+            0o120_000 => 'l',
+            0o020_000 => 'c',
+            0o060_000 => 'b',
+            0o010_000 => 'p',
+            0o140_000 => 's',
+            0o160_000 => 'w',
+            _ => '?',
+        };
+        let flag = |bit: i64, c: char| if mode & bit == 0 { '-' } else { c };
+        // The execute position also shows the special bit: lowercase if executable.
+        let exec = |bit: i64, special: i64, c: char| match (mode & bit != 0, mode & special != 0) {
+            (false, false) => '-',
+            (true, false) => 'x',
+            (true, true) => c,
+            (false, true) => c.to_ascii_uppercase(),
+        };
+        for c in [
+            file_type,
+            flag(0o400, 'r'),
+            flag(0o200, 'w'),
+            exec(0o100, 0o4000, 's'),
+            flag(0o040, 'r'),
+            flag(0o020, 'w'),
+            exec(0o010, 0o2000, 's'),
+            flag(0o004, 'r'),
+            flag(0o002, 'w'),
+            exec(0o001, 0o1000, 't'),
+        ] {
+            f.write_char(c)?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -505,21 +515,17 @@ mod tests {
     }
 
     #[test]
-    fn test_permission() {
-        let mut test_data = 111;
-        let mut result = permission(test_data).to_string();
-        assert_eq!(result.as_str(), "---x--x--x");
+    fn test_file_mode() {
+        // Examples from Apple's documentation.
+        assert_eq!(FileMode(0o700).to_string(), "-rwx------");
+        assert_eq!(FileMode(0o40755).to_string(), "drwxr-xr-x");
 
-        test_data = 448;
-        result = permission(test_data).to_string();
-        assert_eq!(result.as_str(), "-r--r-----");
-
-        test_data = 777;
-        result = permission(test_data).to_string();
-        assert_eq!(result.as_str(), "-rwxrwxrwx");
-
-        test_data = 400;
-        result = permission(test_data).to_string();
-        assert_eq!(result.as_str(), "-r--------");
+        assert_eq!(FileMode(0).to_string(), "----------");
+        assert_eq!(FileMode(0o100644).to_string(), "-rw-r--r--");
+        assert_eq!(FileMode(0o120777).to_string(), "lrwxrwxrwx");
+        assert_eq!(FileMode(0o4755).to_string(), "-rwsr-xr-x");
+        assert_eq!(FileMode(0o2644).to_string(), "-rw-r-Sr--");
+        assert_eq!(FileMode(0o41777).to_string(), "drwxrwxrwt");
+        assert_eq!(FileMode(0o70000).to_string(), "?---------");
     }
 }

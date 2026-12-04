@@ -10,7 +10,7 @@ use std::net::IpAddr;
 
 use super::{
     DecoderError,
-    darwin::{Errno, MachErrno, errno_codes, format_permission, mach_codes, permission},
+    darwin::{Errno, FileMode, MachErrno, errno_codes, mach_codes},
     dns::{
         DnsAcceptable, DnsAddRmv, DnsCounts, DnsDomainName, DnsHeader, DnsIdFlags, DnsMacAddr,
         DnsProtocol, DnsReason, DnsRecordType, DnsSvcbRecord, DnsYesNo, dns_acceptable, dns_addrmv,
@@ -71,7 +71,7 @@ pub enum Decoded {
     DnsDomainName(DnsDomainName),
     DnsMacAddr(DnsMacAddr),
     DnsSvcbRecord(DnsSvcbRecord),
-    Permission(u8, u8, u8),
+    Permission(FileMode),
 }
 
 impl fmt::Display for Decoded {
@@ -108,9 +108,7 @@ impl fmt::Display for Decoded {
             Self::DnsDomainName(value) => write!(f, "{value}"),
             Self::DnsMacAddr(value) => write!(f, "{value}"),
             Self::DnsSvcbRecord(value) => write!(f, "{value}"),
-            Self::Permission(user, owner, group) => {
-                f.write_str(&format_permission(*user, *owner, *group))
-            }
+            Self::Permission(mode) => write!(f, "{mode}"),
         }
     }
 }
@@ -246,7 +244,8 @@ impl Decoder {
             Self::MachErrno => Ok(Decoded::MachErrno(
                 integer(value).map_or_else(MachErrno::Unknown, mach_codes),
             )),
-            Self::Permission => Ok(integer(value).map_or(Decoded::Permission(0, 0, 0), permission)),
+            // Not an integer: no bits set.
+            Self::Permission => Ok(Decoded::Permission(FileMode(integer(value).unwrap_or(0)))),
             Self::Uuid => bytes(value, "parse uuid", "Failed to base64 decode uuid data")
                 .and_then(parse_uuid)
                 .map(Decoded::Uuid),

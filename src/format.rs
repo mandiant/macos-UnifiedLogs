@@ -1270,10 +1270,10 @@ mod tests {
             ("errno", Str("abc"), Some("Unknown errno: abc")),
             ("errno", Empty, Some("Unknown errno: ")),
             // darwin.mode
-            ("darwin.mode", I64(448), Some("-r--r-----")),
-            ("darwin.mode", U64(448), Some("-r--r-----")),
+            ("darwin.mode", I64(448), Some("-rwx------")),
+            ("darwin.mode", U64(448), Some("-rwx------")),
             ("darwin.mode", Bytes(&[1, 0, 0, 0]), Some("----------")),
-            ("darwin.mode", Str("2"), Some("--w-------")),
+            ("darwin.mode", Str("2"), Some("--------w-")),
             ("darwin.mode", Str("abc"), Some("----------")),
             ("darwin.mode", Empty, Some("----------")),
             // odtypes:ODError
