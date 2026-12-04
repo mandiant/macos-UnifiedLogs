@@ -38,6 +38,13 @@ pub(crate) fn ipv_four(input: &[u8]) -> Result<Ipv4Addr, DecoderError<'_>> {
     Ok(result)
 }
 
+/// An IPv4 address logged as an `in_addr_t` integer (`%{network:in_addr}d`): the bytes of
+/// the integer, in memory order (little-endian), are the address in network order.
+pub(crate) fn in_addr(n: i64) -> Ipv4Addr {
+    let [a, b, c, d, ..] = n.to_le_bytes();
+    Ipv4Addr::new(a, b, c, d)
+}
+
 /// Parse a sockaddr structure
 pub(crate) fn sockaddr(input: &[u8]) -> Result<SockaddrData, DecoderError<'_>> {
     if input.is_empty() {
@@ -157,6 +164,14 @@ pub(crate) fn get_ip_six(input: &[u8]) -> nom::IResult<&[u8], Ipv6Addr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_in_addr() {
+        assert_eq!(in_addr(16_777_343), Ipv4Addr::new(127, 0, 0, 1));
+        // A last byte above 127 makes the 4-byte integer negative once sign-extended.
+        let n = i64::from(i32::from_le_bytes([10, 0, 0, 200]));
+        assert_eq!(in_addr(n), Ipv4Addr::new(10, 0, 0, 200));
+    }
 
     #[test]
     fn test_ipv_six() {

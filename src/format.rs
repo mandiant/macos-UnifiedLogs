@@ -1436,7 +1436,8 @@ mod tests {
             ("network:in6_addr", Empty, Some("Failed to get ipv6")),
             // network:in_addr
             ("network:in_addr", Bytes(&[224, 0, 0, 251]), Some("224.0.0.251")),
-            ("network:in_addr", I64(2), Some("Unexpected value type: expected bytes")),
+            ("network:in_addr", I64(16777343), Some("127.0.0.1")), // `%{network:in_addr}d`
+            ("network:in_addr", U64(16777343), Some("127.0.0.1")),
             ("network:in_addr", Str("abc"), Some("Unexpected value type: expected bytes")),
             ("network:in_addr", Empty, Some("Failed to get ipv4")),
             // network:sockaddr

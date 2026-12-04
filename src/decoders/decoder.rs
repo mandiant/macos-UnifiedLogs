@@ -24,7 +24,7 @@ use super::{
         client_manager_state_tracker_state, daemon_status_type, io_message,
         location_manager_state_tracker_state, sqlite_location, subharvester_identifier,
     },
-    network::{SockaddrData, ipv_four, ipv_six, sockaddr},
+    network::{SockaddrData, in_addr, ipv_four, ipv_six, sockaddr},
     opendirectory::{
         MemberDetails, MemberIdType, OdError, SidDetails, errors, member_details, member_id_type,
         sid_details,
@@ -229,9 +229,19 @@ impl Decoder {
             Self::Ipv6 => bytes(value, "ipv six")
                 .and_then(ipv_six)
                 .map(|ip| Decoded::IpAddr(ip.into())),
-            Self::Ipv4 => bytes(value, "ipv four")
-                .and_then(ipv_four)
-                .map(|ip| Decoded::IpAddr(ip.into())),
+            Self::Ipv4 => match value {
+                // `%{network:in_addr}d`: an `in_addr_t` integer.
+                RawItemValue::I64(n) => Ok(Decoded::IpAddr(in_addr(*n).into())),
+                RawItemValue::U64(n) => Ok(Decoded::IpAddr(in_addr(n.cast_signed()).into())),
+                RawItemValue::Bytes(_)
+                | RawItemValue::Str(_)
+                | RawItemValue::Empty
+                | RawItemValue::Pending
+                | RawItemValue::Null
+                | RawItemValue::Private { .. } => bytes(value, "ipv four")
+                    .and_then(ipv_four)
+                    .map(|ip| Decoded::IpAddr(ip.into())),
+            },
             Self::Sockaddr => bytes(value, "sock addr")
                 .and_then(sockaddr)
                 .map(Decoded::SockaddrData),
