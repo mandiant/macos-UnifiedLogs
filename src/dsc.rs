@@ -163,14 +163,16 @@ impl<'a> RawSharedCacheStrings<'a> {
         let (input, number_ranges) = le_u32(input)?;
         let (mut input, number_uuids) = le_u32(input)?;
 
-        let mut ranges = Vec::with_capacity(number_ranges as usize);
+        // A range takes at least 16 bytes and a UUID 28:
+        // a corrupted count cannot reserve more than the input holds.
+        let mut ranges = Vec::with_capacity((number_ranges as usize).min(input.len() / 16));
         for _ in 0..number_ranges {
             let (next, range) = parse_range(input, major_version)?;
             input = next;
             ranges.push(range);
         }
 
-        let mut uuids = Vec::with_capacity(number_uuids as usize);
+        let mut uuids = Vec::with_capacity((number_uuids as usize).min(input.len() / 28));
         for _ in 0..number_uuids {
             let (next, uuid) = parse_uuid(input, major_version)?;
             input = next;
@@ -438,6 +440,18 @@ mod tests {
             other => panic!("Expected Error(Tag), got: {other:?}"),
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_parse_corrupted_counts() {
+        for (number_ranges, number_uuids) in [(u32::MAX, 0), (0, u32::MAX)] {
+            let mut data = DSC_SIGNATURE.to_le_bytes().to_vec();
+            data.extend_from_slice(&[1, 0, 0, 0]); // major_version=1, minor_version=0
+            data.extend_from_slice(&number_ranges.to_le_bytes());
+            data.extend_from_slice(&number_uuids.to_le_bytes());
+
+            assert!(RawSharedCacheStrings::parse(&data).is_err());
+        }
     }
 
     fn range(range_offset: u64, range_size: u32) -> RawRangeDescriptor<'static> {

@@ -42,7 +42,8 @@ impl<'a> RawUUIDText<'a> {
         let (input, minor_version) = le_u32(input)?;
         let (mut input, number_entries) = le_u32(input)?;
 
-        let mut entries = Vec::with_capacity(number_entries as usize);
+        // An entry takes 8 bytes: a corrupted count cannot reserve more than the input holds.
+        let mut entries = Vec::with_capacity((number_entries as usize).min(input.len() / 8));
         for _ in 0..number_entries {
             let (next, range_start_offset) = le_u32(input)?;
             let (next, entry_size) = le_u32(next)?;
@@ -195,6 +196,14 @@ mod tests {
         }
         data.extend_from_slice(footer);
         data
+    }
+
+    #[test]
+    fn test_parse_corrupted_entry_count() {
+        let mut buffer = uuidtext(&[], b"");
+        buffer[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+
+        assert!(RawUUIDText::parse(&buffer).is_err());
     }
 
     #[test]
