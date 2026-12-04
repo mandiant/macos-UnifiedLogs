@@ -33,15 +33,6 @@ fn decode_annotation(out: &mut String, annotation: &str, item: &RawFirehoseItem<
         return false;
     }
 
-    // Replicate check_objects: mask.hash + BaseRaw (0xf2) → return base64 as-is,
-    // bypassing all decoders and formatting (matches old pipeline behavior).
-    if annotation.contains("mask.hash") && item.item_type == RawItemKind::BaseRaw {
-        if let RawItemValue::Bytes(bytes) = item.value {
-            base64::engine::general_purpose::STANDARD.encode_string(bytes, out);
-        }
-        return true;
-    }
-
     let Some(decoder) = crate::decoders::decoder::find_decoder(annotation) else {
         return false;
     };
@@ -884,6 +875,16 @@ fn format_annotated_item(
         return;
     }
 
+    // A masked hash (kind 0xf2, logged with `mask.hash`) stands for a value that is not in
+    // the log: show its bytes as base64, without decoding or formatting.
+    if item.item_type == RawItemKind::BaseRaw {
+        if let RawItemValue::Bytes(bytes) = item.value {
+            base64::engine::general_purpose::STANDARD.encode_string(bytes, result);
+        }
+        *item_index += 1;
+        return;
+    }
+
     // Try apple decoder
     if decode_annotation(result, annotation, item) {
         *item_index += 1;
@@ -1492,16 +1493,16 @@ mod tests {
         }
     }
 
-    /// `mask.hash` on a `BaseRaw` item returns the bytes as base64, before any decoder.
+    /// A `BaseRaw` item (a masked hash) is shown as base64, before any decoder.
     #[test]
-    fn test_decode_annotation_mask_hash() {
+    fn test_format_masked_hash() {
         use RawItemValue::*;
         #[rustfmt::skip]
-        let cases: &[(&str, RawItemKind, RawItemValue<'static>, Option<&str>)] = &[
-            ("private, mask.hash", RawItemKind::BaseRaw, Bytes(&[1, 2, 3]), Some("AQID")),
-            ("private, mask.hash, mdnsresponder:domain_name", RawItemKind::BaseRaw, Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), Some("B2dhdGV3YXkGaWNsb3VkA2NvbQA=")),
-            ("private, mask.hash, mdnsresponder:domain_name", RawItemKind::Arbitrary, Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), Some(".gateway.icloud.com")),
-            ("private, mask.hash", RawItemKind::BaseRaw, Empty, Some("")),
+        let cases: &[(&str, RawItemKind, RawItemValue<'static>, &str)] = &[
+            ("private, mask.hash", RawItemKind::BaseRaw, Bytes(&[1, 2, 3]), "AQID"),
+            ("private, mask.hash, mdnsresponder:domain_name", RawItemKind::BaseRaw, Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), "B2dhdGV3YXkGaWNsb3VkA2NvbQA="),
+            ("private, mask.hash, mdnsresponder:domain_name", RawItemKind::Arbitrary, Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), ".gateway.icloud.com"),
+            ("private, mask.hash", RawItemKind::BaseRaw, Empty, ""),
         ];
 
         for &(annotation, item_type, value, expected) in cases {
@@ -1510,8 +1511,9 @@ mod tests {
                 item_size: 0,
                 value,
             };
+            let format_string = format!("%{{{annotation}}}s");
             assert_eq!(
-                decoded(annotation, &item).as_deref(),
+                format_message(Some(&format_string), &[item]),
                 expected,
                 "{annotation:?} {item_type:?} {value:?}"
             );
