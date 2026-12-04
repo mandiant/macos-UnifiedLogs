@@ -414,7 +414,7 @@ fn private_data_start<'a>(fh: &RawFirehose<'a>) -> Option<&'a [u8]> {
 // ---------------------------------------------------------------------------
 
 /// Every input of [`resolve_strings`] besides the catalog and the string catalog.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq, Hash)]
 struct ResolveKey {
     format_string_location: u32,
     pc_id: u32,

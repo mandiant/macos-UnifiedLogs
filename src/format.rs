@@ -24,7 +24,7 @@ use std::fmt::{Display, Write};
 // FormatSpec
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct FormatSpec {
     left_justify: bool,
     show_sign: bool,
