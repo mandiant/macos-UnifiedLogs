@@ -287,10 +287,10 @@ fn visit_source(
 ) -> Result<(), std::io::Error> {
     let mut batch: Vec<serde_json::Value> = Vec::with_capacity(batch_size);
 
-    let on_entry = |entry: LogEntry<'_, '_>| {
+    let on_entry = |entry: &LogEntry<'_, '_>| {
         // Serialize the zero-copy entry in pure Rust, no GIL. A failed
         // serialization skips the entry with a warning.
-        match entry_to_value(&entry) {
+        match entry_to_value(entry) {
             Ok(value) => batch.push(value),
             Err(err) => warn!("Failed to serialize log entry: {err}"),
         }
