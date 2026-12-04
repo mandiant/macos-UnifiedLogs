@@ -29,9 +29,6 @@ use std::fmt::Write;
 /// Returns `false` without writing if no decoder applies: the caller then formats the
 /// value normally.
 fn decode_annotation(out: &mut String, annotation: &str, item: &RawFirehoseItem<'_>) -> bool {
-    if !crate::decoders::decoder::should_be_decoded(annotation) {
-        return false;
-    }
     if matches!(item.value, RawItemValue::Private { .. }) {
         return false;
     }

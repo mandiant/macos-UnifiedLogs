@@ -115,21 +115,6 @@ impl fmt::Display for Decoded {
     }
 }
 
-/// Whether `annotation` may select a decoder in [`find_decoder`]. Returns `false`
-/// for privacy-only annotations (`%{public}s`, `%{private, sensitive}s`, …), which match
-/// no decoder; `true` does not guarantee a match.
-///
-/// Called by `format::decode_annotation` before [`find_decoder`], which is slower, to
-/// skip the most common annotations.
-///
-/// TODO(https://github.com/mandiant/macos-UnifiedLogs/issues/177): this duplicates the
-/// annotation rules of the decoder table.
-pub(crate) fn should_be_decoded(annotation: &str) -> bool {
-    !annotation
-        .split(',')
-        .all(|token| matches!(token.trim(), "public" | "private" | "sensitive"))
-}
-
 /// How an annotation selects a decoder.
 #[derive(Debug, Clone, Copy)]
 enum Pattern {
@@ -234,6 +219,14 @@ const DECODERS: &[(Pattern, Decoder)] = &[
 
 /// The decoder selected by `annotation`, if any.
 pub(crate) fn find_decoder(annotation: &str) -> Option<Decoder> {
+    // Fast path for the most common annotations, privacy-only ones (`%{public}s`,
+    // `%{private, sensitive}s`, …): no pattern can match them, skip the table scan.
+    if annotation
+        .split(',')
+        .all(|token| matches!(token.trim(), "public" | "private" | "sensitive"))
+    {
+        return None;
+    }
     DECODERS
         .iter()
         .find(|(pattern, _)| pattern.matches(annotation))
