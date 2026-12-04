@@ -18,7 +18,7 @@ use super::chunks::firehose::item::{RawFirehoseItem, RawItemKind, RawItemValue};
 use super::decoders::darwin::errno_codes;
 use super::decoders::decoder::find_decoder;
 use std::borrow::Cow;
-use std::fmt::Write;
+use std::fmt::{Display, Write};
 
 // ---------------------------------------------------------------------------
 // FormatSpec
@@ -58,7 +58,11 @@ impl FormatSpec {
 // ---------------------------------------------------------------------------
 
 fn is_int_conversion(c: char) -> bool {
-    matches!(c, 'd' | 'D' | 'i' | 'u' | 'U')
+    matches!(c, 'd' | 'D' | 'i')
+}
+
+fn is_unsigned_conversion(c: char) -> bool {
+    matches!(c, 'u' | 'U')
 }
 
 fn is_float_conversion(c: char) -> bool {
@@ -131,6 +135,19 @@ fn extract_int(value: &RawItemValue<'_>) -> i64 {
         RawItemValue::U64(n) => (*n).cast_signed(),
         RawItemValue::Str(s) => s.parse::<i64>().unwrap_or(0),
         _ => 0,
+    }
+}
+
+/// The value as unsigned, at the item's width, for `%u`, `%x` and `%o`, which read their
+/// argument as unsigned. Number items are stored sign-extended: a 4-byte -1 is `0xFFFF_FFFF`,
+/// not `u64::MAX`.
+fn extract_uint(item: &RawFirehoseItem<'_>) -> u64 {
+    let n = extract_int(&item.value).cast_unsigned();
+    match (&item.value, item.item_size) {
+        (RawItemValue::I64(_), 1) => n & 0xFF,
+        (RawItemValue::I64(_), 2) => n & 0xFFFF,
+        (RawItemValue::I64(_), 4) => n & 0xFFFF_FFFF,
+        _ => n,
     }
 }
 
@@ -215,15 +232,18 @@ fn apply_format(output: &mut String, item: &RawFirehoseItem<'_>, spec: &FormatSp
         return;
     }
 
+    if is_unsigned_conversion(c) {
+        apply_int_format(output, extract_uint(item), spec);
+        return;
+    }
+
     if is_hex_conversion(c) {
-        let n = extract_int(&item.value);
-        apply_hex_format(output, n, spec);
+        apply_hex_format(output, extract_uint(item), spec);
         return;
     }
 
     if is_octal_conversion(c) {
-        let n = extract_int(&item.value);
-        apply_octal_format(output, n, spec);
+        apply_octal_format(output, extract_uint(item), spec);
         return;
     }
 
@@ -284,13 +304,18 @@ fn apply_string_format(output: &mut String, s: &str, spec: &FormatSpec) {
 
 // --- Integer formatting ---
 
-fn apply_int_format(output: &mut String, n: i64, spec: &FormatSpec) {
+fn apply_int_format<N: Display + PartialOrd + Default>(
+    output: &mut String,
+    n: N,
+    spec: &FormatSpec,
+) {
     if !spec.has_width && !spec.show_sign {
         let _ = write!(output, "{n}");
         return;
     }
 
-    let plus = if spec.show_sign && n >= 0 { "+" } else { "" };
+    let negative = n < N::default();
+    let plus = if spec.show_sign && !negative { "+" } else { "" };
     let formatted = format!("{n}");
     let core = format!("{plus}{formatted}");
 
@@ -298,7 +323,7 @@ fn apply_int_format(output: &mut String, n: i64, spec: &FormatSpec) {
         let pad = spec.width - core.len();
         if spec.zero_pad && !spec.left_justify {
             // Zero-pad: sign before zeros
-            if n < 0 {
+            if negative {
                 output.push('-');
                 let digits = formatted.strip_prefix('-').unwrap_or(&formatted);
                 let pad = spec.width - 1 - digits.len() - plus.len();
@@ -332,7 +357,7 @@ fn apply_int_format(output: &mut String, n: i64, spec: &FormatSpec) {
 
 // --- Hex formatting (legacy: always uppercase) ---
 
-fn apply_hex_format(output: &mut String, n: i64, spec: &FormatSpec) {
+fn apply_hex_format(output: &mut String, n: u64, spec: &FormatSpec) {
     let plus = if spec.show_sign { "+" } else { "" };
 
     if !spec.has_width {
@@ -389,7 +414,7 @@ fn apply_hex_format(output: &mut String, n: i64, spec: &FormatSpec) {
 
 // --- Octal formatting ---
 
-fn apply_octal_format(output: &mut String, n: i64, spec: &FormatSpec) {
+fn apply_octal_format(output: &mut String, n: u64, spec: &FormatSpec) {
     let plus = if spec.show_sign { "+" } else { "" };
 
     // Legacy: uses Rust's `#o` which gives `0o` prefix
@@ -1005,6 +1030,36 @@ mod tests {
     #[test_case("%lld", 42       => "42" ; "length modifier ignored")]
     fn test_format_int(fmt: &str, n: i64) -> String {
         format_message(Some(fmt), &[i64_item(n)])
+    }
+
+    // Number items are stored sign-extended: `%u`, `%x` and `%o` read them as unsigned, at
+    // the item's width.
+    #[test_case("%u", 1, -1           => "255" ; "unsigned 1 byte")]
+    #[test_case("%u", 2, -1           => "65535" ; "unsigned 2 bytes")]
+    #[test_case("%u", 4, -1           => "4294967295" ; "unsigned 4 bytes")]
+    #[test_case("%u", 8, -1           => "18446744073709551615" ; "unsigned 8 bytes")]
+    #[test_case("%5u", 1, -1          => "  255" ; "unsigned width")]
+    #[test_case("%x", 4, -1           => "FFFFFFFF" ; "hex 4 bytes")]
+    #[test_case("%x", 4, -536_870_206 => "E00002C2" ; "hex 4 bytes error code")]
+    #[test_case("%x", 8, -1           => "FFFFFFFFFFFFFFFF" ; "hex 8 bytes")]
+    #[test_case("%08x", 2, -2         => "0000FFFE" ; "hex zero pad")]
+    #[test_case("%o", 2, -1           => "177777" ; "octal 2 bytes")]
+    #[test_case("%d", 4, -1           => "-1" ; "signed 4 bytes")]
+    fn test_format_unsigned(fmt: &str, item_size: u16, n: i64) -> String {
+        let item = RawFirehoseItem {
+            item_type: RawItemKind::Number,
+            item_size,
+            value: RawItemValue::I64(n),
+        };
+        format_message(Some(fmt), &[item])
+    }
+
+    #[test]
+    fn test_format_unsigned_u64() {
+        assert_eq!(
+            format_message(Some("%llu"), &[u64_item(u64::MAX)]),
+            "18446744073709551615"
+        );
     }
 
     #[test]
