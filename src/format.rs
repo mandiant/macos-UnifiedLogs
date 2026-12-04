@@ -42,11 +42,8 @@ fn decode_annotation(out: &mut String, annotation: &str, item: &RawFirehoseItem<
         return true;
     }
 
-    let Some(decoder) = crate::decoders::decoder::find_decoder(annotation) else {
-        return false;
-    };
-    decoder.write(out, &item.value);
-    true
+    crate::decoders::decoder::find_decoder(annotation)
+        .is_some_and(|decoder| decoder.write(out, &item.value))
 }
 
 // ---------------------------------------------------------------------------

@@ -138,6 +138,9 @@ use Pattern::{Contains, Exact};
 /// A decoder for annotated values, selected by [`find_decoder`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Decoder {
+    /// A privacy-only annotation (`%{public}s`, `%{private}s`): nothing to decode, the
+    /// value is formatted as usual.
+    Privacy,
     UpBool,
     LoBool,
     Uuid,
@@ -178,6 +181,10 @@ pub(crate) enum Decoder {
 /// Annotation patterns in priority order: the first one that matches picks the decoder.
 #[rustfmt::skip]
 const DECODERS: &[(Pattern, Decoder)] = &[
+    // First: by far the most common annotations.
+    (Exact("public"),                                          Decoder::Privacy),
+    (Exact("private"),                                         Decoder::Privacy),
+    (Exact("sensitive"),                                       Decoder::Privacy),
     (Contains("BOOL"),                                         Decoder::UpBool),
     (Contains("bool"),                                         Decoder::LoBool),
     (Contains("uuid_t"),                                       Decoder::Uuid),
@@ -219,14 +226,6 @@ const DECODERS: &[(Pattern, Decoder)] = &[
 
 /// The decoder selected by `annotation`, if any.
 pub(crate) fn find_decoder(annotation: &str) -> Option<Decoder> {
-    // Fast path for the most common annotations, privacy-only ones (`%{public}s`,
-    // `%{private, sensitive}s`, …): no pattern can match them, skip the table scan.
-    if annotation
-        .split(',')
-        .all(|token| matches!(token.trim(), "public" | "private" | "sensitive"))
-    {
-        return None;
-    }
     DECODERS
         .iter()
         .find(|(pattern, _)| pattern.matches(annotation))
@@ -234,9 +233,11 @@ pub(crate) fn find_decoder(annotation: &str) -> Option<Decoder> {
 }
 
 impl Decoder {
-    /// Write the decoded `value` (or the decoder's error) to `out`.
-    pub(crate) fn write(self, out: &mut String, value: &RawItemValue<'_>) {
+    /// Write the decoded `value` (or the decoder's error) to `out` and return `true`.
+    /// Returns `false` without writing if there is nothing to decode.
+    pub(crate) fn write(self, out: &mut String, value: &RawItemValue<'_>) -> bool {
         let result = match self {
+            Self::Privacy => return false,
             Self::UpBool => Ok(Decoded::UpBool(is_zero(value))),
             Self::LoBool => Ok(Decoded::LoBool(is_zero(value))),
             Self::Errno => Ok(Decoded::Errno(
@@ -394,6 +395,7 @@ impl Decoder {
             .map(Decoded::DnsSvcbRecord),
         };
         write_result(out, result);
+        true
     }
 }
 
