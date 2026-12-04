@@ -361,6 +361,8 @@ fn is_zero(value: &RawItemValue<'_>) -> bool {
 const EXPECTED_INTEGER: &str = "Unexpected value type: expected an integer";
 /// The error for a value whose type the decoder does not read.
 const EXPECTED_BYTES: &str = "Unexpected value type: expected bytes";
+/// The error for a value whose data is missing from a truncated entry.
+const MISSING_DATA: &str = "Missing data: the log entry is truncated";
 
 /// The value as an integer, if it is one.
 ///
@@ -421,21 +423,24 @@ where
     }
 }
 
-/// The value as bytes, for the bytes decoders. An empty value is zero bytes.
+/// The value as bytes, for the bytes decoders. An empty value is zero bytes; a value
+/// whose data is missing is an error.
 fn bytes<'a>(
     value: &RawItemValue<'a>,
     parser_name: &'static str,
 ) -> Result<&'a [u8], DecoderError<'a>> {
+    let error = |message| DecoderError::Parse {
+        input: &[],
+        parser_name,
+        message,
+    };
     match value {
         RawItemValue::Bytes(bytes) => Ok(bytes),
-        RawItemValue::Empty | RawItemValue::Pending | RawItemValue::Null => Ok(&[]),
+        RawItemValue::Empty | RawItemValue::Null => Ok(&[]),
+        RawItemValue::Pending => Err(error(MISSING_DATA)),
         RawItemValue::I64(_)
         | RawItemValue::U64(_)
         | RawItemValue::Str(_)
-        | RawItemValue::Private { .. } => Err(DecoderError::Parse {
-            input: &[],
-            parser_name,
-            message: EXPECTED_BYTES,
-        }),
+        | RawItemValue::Private { .. } => Err(error(EXPECTED_BYTES)),
     }
 }

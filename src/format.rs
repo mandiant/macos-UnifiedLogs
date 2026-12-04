@@ -1227,7 +1227,7 @@ mod tests {
             ("public, errno", I64(2), Some("No such file or directory")), // any token can select a decoder
             ("public, boolean", I64(1), None), // a token must match exactly, not a part of it
             // Empty-like values
-            ("network:sockaddr", Pending, Some("<NULL>")),
+            ("network:sockaddr", Pending, Some("Missing data: the log entry is truncated")),
             ("network:sockaddr", Null, Some("<NULL>")),
             ("bool", Pending, Some("true")),
             ("bool", Null, Some("true")),
