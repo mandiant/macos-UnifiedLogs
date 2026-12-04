@@ -1356,14 +1356,14 @@ mod tests {
             ("mdns:addrmv", I64(1), Some("add")),
             ("mdns:addrmv", U64(1), Some("add")),
             ("mdns:addrmv", Bytes(&[1, 0, 0, 0]), Some("rmv")),
-            ("mdns:addrmv", Str("2"), Some("rmv")),
+            ("mdns:addrmv", Str("2"), Some("add")),
             ("mdns:addrmv", Str("abc"), Some("rmv")),
             ("mdns:addrmv", Empty, Some("rmv")),
             // mdns:addrmv_upper
             ("mdns:addrmv_upper", I64(1), Some("ADD")),
             ("mdns:addrmv_upper", U64(1), Some("ADD")),
             ("mdns:addrmv_upper", Bytes(&[1, 0, 0, 0]), Some("RMV")),
-            ("mdns:addrmv_upper", Str("2"), Some("RMV")),
+            ("mdns:addrmv_upper", Str("2"), Some("ADD")),
             ("mdns:addrmv_upper", Str("abc"), Some("RMV")),
             ("mdns:addrmv_upper", Empty, Some("RMV")),
             // mdns:yesno

@@ -1,0 +1,5 @@
+kind: Fixed
+body: |
+  `%{mdns:addrmv}d` and `%{mdns:addrmv_upper}d` show any non-zero value as `add`, as mDNSResponder
+  does; only `1` was an add before.
+time: 2026-12-04T00:00:07.000000000Z

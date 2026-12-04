@@ -432,9 +432,17 @@ impl DnsAddRmv {
     }
 }
 
-/// Translate DNS add/rmv log values
+/// Translate DNS add/rmv log values: any non-zero value is an add.
+///
+/// mDNSResponder logs these values with `%{mdns:addrmv}d` and `%{mdns:addrmv_upper}d` on
+/// Apple platforms, and formats them as `value ? "add" : "rmv"` elsewhere:
+/// <https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2200.140.11/mDNSCore/mDNSDebug.h#L407-L423>
+///
+/// The value logged is often a `QC_result`, where any non-zero value is an add
+/// (`QC_add`, `QC_addnocache`, `QC_forceresponse`, `QC_suppressed`):
+/// <https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2200.140.11/mDNSCore/mDNSEmbeddedAPI.h#L1871-L1875>
 pub(crate) fn dns_addrmv(data: i64) -> DnsAddRmv {
-    if data == 1 {
+    if data != 0 {
         return DnsAddRmv::Add;
     }
     DnsAddRmv::Rmv
@@ -983,10 +991,10 @@ mod tests {
 
     #[test]
     fn test_dns_addrmv() {
-        let test_data = 1;
-
-        let result = dns_addrmv(test_data);
-        assert_eq!(result, DnsAddRmv::Add);
+        assert_eq!(dns_addrmv(1), DnsAddRmv::Add);
+        assert_eq!(dns_addrmv(2), DnsAddRmv::Add);
+        assert_eq!(dns_addrmv(-1), DnsAddRmv::Add);
+        assert_eq!(dns_addrmv(0), DnsAddRmv::Rmv);
     }
 
     #[test]
