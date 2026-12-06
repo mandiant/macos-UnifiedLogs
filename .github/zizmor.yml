@@ -10,7 +10,6 @@ rules:
       allow:
       - actions/checkout
       - actions-rust-lang/audit
-      - taiki-e/install-action
       - Swatinem/rust-cache
       - codecov/codecov-action
       - softprops/action-gh-release
