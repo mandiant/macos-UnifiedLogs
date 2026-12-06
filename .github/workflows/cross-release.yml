@@ -7,6 +7,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Release example binary via Cross
@@ -31,7 +35,9 @@ jobs:
 
       - name: Build Example
         shell: bash
-        run: cd examples && cross build --release --target ${{ matrix.info.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cd examples && cross build --release --target "${TARGET}"
 
       - name: Package Example
         shell: bash

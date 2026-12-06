@@ -12,7 +12,6 @@ use macos_unifiedlogs::logarchive::{VisitOptions, visit_provider_with_options};
 use macos_unifiedlogs::timesync::TimestampResolver;
 use macos_unifiedlogs::tracev3::{OversizeCache, visit_tracev3};
 use macos_unifiedlogs::traits::FileProvider;
-use tracing_subscriber::util::SubscriberInitExt;
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::Write;

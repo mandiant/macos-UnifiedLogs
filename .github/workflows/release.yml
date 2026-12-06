@@ -7,6 +7,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Release example binary
@@ -35,7 +39,10 @@ jobs:
         run: rustup upgrade
 
       - name: Build Example
-        run: cd examples && cargo build --release --target ${{ matrix.info.target }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.info.target }}
+        run: cd examples && cargo build --release --target "${TARGET}"
 
       - name: Package Example
         shell: bash

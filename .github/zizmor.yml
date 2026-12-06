@@ -1,0 +1,18 @@
+rules:
+  stale-action-refs:
+    ignore:
+      - pullrequest.yml
+      - cross-release.yml
+      - release.yml
+      - publish.yml
+  forbidden-uses:
+    config:
+      allow:
+      - actions/checkout
+      - actions-rust-lang/audit
+      - Swatinem/rust-cache
+      - codecov/codecov-action
+      - softprops/action-gh-release
+      - EmbarkStudios/cargo-deny-action
+      - github/codeql-action/upload-sarif
+      - zizmorcore/zizmor-action
