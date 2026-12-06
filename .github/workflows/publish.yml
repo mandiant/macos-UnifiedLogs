@@ -4,7 +4,12 @@ on:
       - v[0-9]+.*
 
 name: Publish
+
 permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   crates_publish:
@@ -20,6 +25,9 @@ jobs:
         run: rustup upgrade
 
       - name: Logon to Crates
-        run: cargo login ${{ secrets.CRATES_IO_API_TOKEN }}
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.CRATES_IO_API_TOKEN }}
+        run: cargo login "${TOKEN}"
       - name: "Publish"
         run: cargo publish
