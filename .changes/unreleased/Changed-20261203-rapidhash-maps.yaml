@@ -1,0 +1,6 @@
+kind: Changed
+body: |
+  Hash maps now use a randomly seeded rapidhash hasher instead of SipHash. 
+  The crate exports the aliases `HashMap`, `HashSet` and `FrozenMap`. 
+  Public APIs that take or return a map now use `macos_unifiedlogs::HashMap` instead of `std::collections::HashMap`.
+time: 2026-12-03T12:00:00.000000000Z
