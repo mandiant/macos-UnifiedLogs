@@ -401,6 +401,9 @@ pub(crate) fn errno_codes(errno: i64) -> Errno {
 
 /// Kernel error codes. Have only seen "(ipc/send) invalid destination port"
 /// <https://www.koingosw.com/products/macpilot/error-codes.php?page=248>
+///
+/// The values are the `MACH_SEND_*` codes of
+/// <https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/message.h>.
 pub(crate) fn mach_codes(errno: i64) -> MachErrno {
     match errno {
         268435459 => MachErrno::InvalidDestinationPort,
@@ -409,7 +412,7 @@ pub(crate) fn mach_codes(errno: i64) -> MachErrno {
         268435467 => MachErrno::InvalidNotify,
         268435465 => MachErrno::InvalidReply,
         268435466 => MachErrno::InvalidRight,
-        4294967644 => MachErrno::InvalidRtOolSize,
+        268435477 => MachErrno::InvalidRtOolSize,
         268435473 => MachErrno::InvalidTrailer,
         268435471 => MachErrno::InvalidType,
         268435461 => MachErrno::InvalidVoucher,
@@ -512,6 +515,11 @@ mod tests {
         test_data = 268435468;
         result = mach_codes(test_data);
         assert_eq!(result, MachErrno::InvalidMemory);
+
+        // MACH_SEND_INVALID_RT_OOL_SIZE is 0x10000015.
+        test_data = 268435477;
+        result = mach_codes(test_data);
+        assert_eq!(result, MachErrno::InvalidRtOolSize);
     }
 
     #[test]
