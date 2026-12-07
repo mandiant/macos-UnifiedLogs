@@ -35,7 +35,6 @@ use super::{
 use crate::chunks::firehose::item::RawItemValue;
 use crate::helpers::format_uuid;
 use std::fmt::Write;
-use std::str::FromStr;
 use uuid::Uuid;
 
 pub enum Decoded {
@@ -245,7 +244,8 @@ impl Decoder {
             Self::Sockaddr => bytes(value, "sock addr")
                 .and_then(sockaddr)
                 .map(Decoded::SockaddrData),
-            Self::Time => number(value, "parse time", "Failed to parse timestamp")
+            Self::Time => bits(value, "parse time", "Failed to parse timestamp")
+                .map(u64::cast_signed)
                 .and_then(parse_time)
                 .map(Decoded::LocalDateTime),
             Self::OdError => expect_integer(value, "open directory error")
@@ -297,10 +297,10 @@ impl Decoder {
             Self::DnsGetAddrInfoOpts => expect_integer(value, "dns getaddrinfo opts")
                 .and_then(dns_getaddrinfo_opts)
                 .map(Decoded::DnsGetAddrInfoOpts),
-            Self::DnsIdFlags => number(value, "dns id flags", "Failed to convert ID Flags to int")
+            Self::DnsIdFlags => bits32(value, "dns id flags", "Failed to convert ID Flags to int")
                 .and_then(dns_idflags)
                 .map(Decoded::DnsIdFlags),
-            Self::DnsCounts => number(value, "dns counts", "Failed to convert counts to int")
+            Self::DnsCounts => bits(value, "dns counts", "Failed to convert counts to int")
                 .and_then(dns_counts)
                 .map(Decoded::DnsCounts),
             Self::DnsAddRmv => Ok(Decoded::DnsAddRmv(
@@ -394,33 +394,51 @@ fn expect_integer(
     })
 }
 
-/// The value as a number of type `T`, for the decoders that parsed the value string.
+/// The 64 bits of the value, for the decoders that read a bit field or a time: a value logged
+/// signed or unsigned has the same bits.
 ///
-/// A string is parsed as before. An integer converts if it fits in `T`. If either fails,
-/// returns `message` from `parser_name`.
-fn number<T>(
+/// A string is parsed as a signed or unsigned integer. If it is not one, returns `message` from
+/// `parser_name`.
+fn bits(
     value: &RawItemValue<'_>,
     parser_name: &'static str,
     message: &'static str,
-) -> Result<T, DecoderError<'static>>
-where
-    T: TryFrom<i64> + TryFrom<u64> + FromStr,
-{
+) -> Result<u64, DecoderError<'static>> {
     let error = |message| DecoderError::Parse {
         input: &[],
         parser_name,
         message,
     };
     match value {
-        RawItemValue::I64(n) => T::try_from(*n).map_err(|_| error(message)),
-        RawItemValue::U64(n) => T::try_from(*n).map_err(|_| error(message)),
-        RawItemValue::Str(s) => s.parse().map_err(|_| error(message)),
+        RawItemValue::I64(n) => Ok(n.cast_unsigned()),
+        RawItemValue::U64(n) => Ok(*n),
+        RawItemValue::Str(s) => s
+            .parse::<u64>()
+            .or_else(|_| s.parse::<i64>().map(i64::cast_unsigned))
+            .map_err(|_| error(message)),
         RawItemValue::Bytes(_)
         | RawItemValue::Empty
         | RawItemValue::Pending
         | RawItemValue::Null
         | RawItemValue::Private { .. } => Err(error(EXPECTED_INTEGER)),
     }
+}
+
+/// The value as a 32-bit bit field: see [`bits`]. A 32-bit value logged signed is
+/// sign-extended, so it is read back as its low 32 bits; a wider value returns `message`.
+fn bits32(
+    value: &RawItemValue<'_>,
+    parser_name: &'static str,
+    message: &'static str,
+) -> Result<u32, DecoderError<'static>> {
+    let bits = bits(value, parser_name, message)?;
+    u32::try_from(bits)
+        .or_else(|_| i32::try_from(bits.cast_signed()).map(i32::cast_unsigned))
+        .map_err(|_| DecoderError::Parse {
+            input: &[],
+            parser_name,
+            message,
+        })
 }
 
 /// The value as bytes, for the bytes decoders. An empty value is zero bytes; a value

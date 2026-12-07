@@ -1372,6 +1372,7 @@ mod tests {
     // time_t
     #[test_case("time_t", I64(1787468400), Some("2026-08-23T07:00:00Z"); "time_t i64")]
     #[test_case("time_t", U64(1787468400), Some("2026-08-23T07:00:00Z"); "time_t u64")]
+    #[test_case("time_t", U64(u64::MAX), Some("1969-12-31T23:59:59Z"); "time_t u64 negative")]
     #[test_case("time_t", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "time_t bytes")]
     #[test_case("time_t", Str("2"), Some("1970-01-01T00:00:02Z"); "time_t int string")]
     #[test_case("time_t", Str("abc"), Some("Failed to parse timestamp"); "time_t string")]
@@ -1379,6 +1380,8 @@ mod tests {
     // mdns:dns.idflags
     #[test_case("mdns:dns.idflags", I64(3199009024), Some("id: 0xBEAD, flags: 0x100 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 0, \n    Response Code: No Error"); "mdns:dns.idflags i64")]
     #[test_case("mdns:dns.idflags", U64(3199009024), Some("id: 0xBEAD, flags: 0x100 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 0, \n    Response Code: No Error"); "mdns:dns.idflags u64")]
+    #[test_case("mdns:dns.idflags", I64(-1095958272), Some("id: 0xBEAD, flags: 0x100 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 0, \n    Response Code: No Error"); "mdns:dns.idflags i64 sign-extended")]
+    #[test_case("mdns:dns.idflags", I64(1 << 32), Some("Failed to convert ID Flags to int"); "mdns:dns.idflags wider than 32 bits")]
     #[test_case("mdns:dns.idflags", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "mdns:dns.idflags bytes")]
     #[test_case("mdns:dns.idflags", Str("2"), Some("id: 0x0, flags: 0x2 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 0, \n    Recursion Available: 0, \n    Response Code: Server Failure"); "mdns:dns.idflags int string")]
     #[test_case("mdns:dns.idflags", Str("abc"), Some("Failed to convert ID Flags to int"); "mdns:dns.idflags string")]
@@ -1407,6 +1410,7 @@ mod tests {
     // mdns:dns.counts
     #[test_case("mdns:dns.counts", I64(281474976710656), Some("Question Count: 1, Answer Record Count: 0, Authority Record Count: 0, Additional Record Count: 0"); "mdns:dns.counts i64")]
     #[test_case("mdns:dns.counts", U64(281474976710656), Some("Question Count: 1, Answer Record Count: 0, Authority Record Count: 0, Additional Record Count: 0"); "mdns:dns.counts u64")]
+    #[test_case("mdns:dns.counts", I64(-1), Some("Question Count: 65535, Answer Record Count: 65535, Authority Record Count: 65535, Additional Record Count: 65535"); "mdns:dns.counts i64 negative")]
     #[test_case("mdns:dns.counts", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "mdns:dns.counts bytes")]
     #[test_case("mdns:dns.counts", Str("2"), Some("Question Count: 0, Answer Record Count: 0, Authority Record Count: 0, Additional Record Count: 2"); "mdns:dns.counts int string")]
     #[test_case("mdns:dns.counts", Str("abc"), Some("Failed to convert counts to int"); "mdns:dns.counts string")]

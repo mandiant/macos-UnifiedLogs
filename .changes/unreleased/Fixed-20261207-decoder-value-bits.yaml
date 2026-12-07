@@ -1,0 +1,7 @@
+kind: Fixed
+body: |
+  `%{mdns:dns.counts}`, `%{mdns:dns.idflags}` and `%{time_t}` read the bits of the value, whether
+  it was logged signed or unsigned: a DNS count of 32768 or more, a sign-extended 32-bit ID and
+  flags value, and a negative time in a trace entry are decoded instead of shown as a conversion
+  error.
+time: 2026-12-07T00:00:02.000000000Z
