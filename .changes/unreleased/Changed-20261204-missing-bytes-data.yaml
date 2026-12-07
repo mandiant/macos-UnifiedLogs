@@ -1,6 +1,6 @@
 kind: Changed
 body: |
   The byte decoders (`uuid_t`, `network:sockaddr`, `network:in6_addr`, …) show
-  `Missing data: the log entry is truncated` for an argument whose data is cut off, instead of
-  decoding it as zero bytes (`<NULL>` for a socket address).
+  `Missing data: the log entry is truncated` for an argument whose data is missing entirely,
+  instead of decoding it as zero bytes (`<NULL>` for a socket address).
 time: 2026-12-04T00:00:06.000000000Z
