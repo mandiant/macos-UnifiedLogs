@@ -160,8 +160,12 @@ pub enum ItemsData<'b> {
 /// The log message is **not** eagerly formatted. Call `.message()` to format
 /// the message string on demand. This is the only allocation point.
 ///
-/// Visit callbacks receive entries by reference, and entries cannot be cloned:
-/// their fields cannot change, so the message and the format string error text can be cached on first use.
+/// Visit callbacks receive entries by reference, and entries cannot be cloned: the fields of a
+/// visited entry cannot change, so the message and the format string error text can be cached on
+/// first use.
+///
+/// Note: all fields stay public, so users can build a `LogEntry` directly (in tests, for
+/// instance). Start its caches empty: `RefCell::new(None)` and `OnceCell::new()`.
 #[derive(Debug)]
 pub struct LogEntry<'a, 'b> {
     pub subsystem: Option<&'b str>,
@@ -191,7 +195,7 @@ pub struct LogEntry<'a, 'b> {
     pub signpost_id: u64,
     pub signpost_name: u32,
 
-    pub(crate) resolved_message: std::cell::RefCell<Option<Rc<String>>>,
+    pub resolved_message: std::cell::RefCell<Option<Rc<String>>>,
 
     /// Why the format string lookup failed (old pipeline parity).
     /// When `format_string` is None, its text replaces `<missing format string>`.
@@ -199,7 +203,7 @@ pub struct LogEntry<'a, 'b> {
     /// Text of `format_string_error`, rendered on first use.
     /// Most entries never need it, so it is not built at parse time.
     /// It is cached because [`Self::raw_message`] returns a `&str` that must live as long as the entry.
-    pub(crate) format_string_error_text: OnceCell<String>,
+    pub format_string_error_text: OnceCell<String>,
 }
 
 impl<'a, 'b> LogEntry<'a, 'b> {
