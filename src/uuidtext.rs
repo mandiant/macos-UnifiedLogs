@@ -94,8 +94,9 @@ impl<'a> RawUUIDText<'a> {
             let data_start =
                 usize::try_from(local_offset.saturating_add(footer_pos)).unwrap_or(usize::MAX);
 
+            // The range holds `entry_size` bytes from its start: an offset at its end is past it.
             let data = match self.footer_data.get(data_start..) {
-                Some(data) if !data.is_empty() && local_offset <= u64::from(entry.entry_size) => {
+                Some(data) if !data.is_empty() && local_offset < u64::from(entry.entry_size) => {
                     data
                 }
                 _ => {
@@ -218,6 +219,17 @@ mod tests {
         assert_eq!(result.format_string(0), Some("fmt"));
         // 2^32 past the range start: not in the range, even if it wraps to 0 as a `u32`.
         assert_eq!(result.format_string(1 << 32), None);
+    }
+
+    #[test]
+    fn test_format_string_offset_at_range_end() {
+        let buffer = uuidtext(&[(0, 4)], b"fmt\0/path\0");
+        let (_, result) = RawUUIDText::parse(&buffer).unwrap();
+
+        assert_eq!(result.format_string(0), Some("fmt"));
+        // Just past the range: the image path follows it, and is not a format string.
+        assert_eq!(result.format_string(4), None);
+        assert_eq!(result.image_path(), Some("/path"));
     }
 
     #[test]
