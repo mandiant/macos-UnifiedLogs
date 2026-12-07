@@ -1,0 +1,5 @@
+kind: Fixed
+body: |
+  Format string and image path lookups in a corrupted UUIDText file no longer overflow `u32`
+  offsets: they panicked in debug builds and could return a wrong string in release builds.
+time: 2026-12-04T00:00:09.000000000Z

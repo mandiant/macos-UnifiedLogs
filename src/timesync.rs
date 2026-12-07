@@ -57,7 +57,7 @@ impl RawTimesyncRecord {
 }
 
 /// A boot session header with its associated timesync records.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct RawTimesyncBoot {
     pub boot_uuid: Uuid,
     pub timebase_numerator: u32,

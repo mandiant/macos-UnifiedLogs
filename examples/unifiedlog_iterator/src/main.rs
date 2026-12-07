@@ -380,7 +380,7 @@ fn parse_single_file(
         &strings,
         &oversize_cache,
         Rc::new(path.to_path_buf()),
-        |entry| parse_context.handle(&entry),
+        |entry| parse_context.handle(entry),
     );
     parse_context.finish(&bookmark)
 }
@@ -416,7 +416,7 @@ fn parse_trace_file(
 ) -> Result<(), Box<dyn Error>> {
     let mut parse_context = ParseContext::new(writer, &bookmark, resume);
     visit_provider_with_options(provider, VisitOptions::default(), |entry| {
-        parse_context.handle(&entry)
+        parse_context.handle(entry)
     })?;
     parse_context.finish(&bookmark)?;
 

@@ -1,0 +1,7 @@
+kind: Changed
+body: |
+  Visit callbacks (`visit_logarchive`, `visit_live_system`, `visit_provider_with_options`, …) receive
+  `&LogEntry` instead of `LogEntry`. The entry could not outlive the callback anyway; it can no
+  longer be modified, which kept its cached message and error text out of date. Closures that
+  only read the entry keep compiling; drop the `&` where `&entry` was passed on.
+time: 2026-12-04T00:00:12.000000000Z

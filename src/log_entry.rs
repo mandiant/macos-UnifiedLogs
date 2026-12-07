@@ -104,7 +104,7 @@ pub enum MessageFlags {
 }
 
 /// Context for filling private item values from the firehose private data section.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct PrivateDataContext<'b> {
     pub private_data: &'b [u8],
     pub private_strings_offset: u16,
@@ -116,7 +116,7 @@ pub struct PrivateDataContext<'b> {
 /// Borrows raw item bytes with lifetime `'b` from the tracev3 chunk data
 /// or oversize cache — zero-copy. The `'b` lifetime is scoped to a single
 /// iteration of the chunkset reader, which outlives the callback invocation.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum ItemsData<'b> {
     /// Activity/NonActivity/Signpost: raw item bytes.
     Regular {
@@ -159,7 +159,14 @@ pub enum ItemsData<'b> {
 ///
 /// The log message is **not** eagerly formatted. Call `.message()` to format
 /// the message string on demand. This is the only allocation point.
-#[derive(Debug, Clone)]
+///
+/// Visit callbacks receive entries by reference, and entries cannot be cloned: the fields of a
+/// visited entry cannot change, so the message and the format string error text can be cached on
+/// first use.
+///
+/// Note: all fields stay public, so users can build a `LogEntry` directly (in tests, for
+/// instance). Start its caches empty: `RefCell::new(None)` and `OnceCell::new()`.
+#[derive(Debug)]
 pub struct LogEntry<'a, 'b> {
     pub subsystem: Option<&'b str>,
     pub category: Option<&'b str>,
@@ -196,7 +203,7 @@ pub struct LogEntry<'a, 'b> {
     /// Text of `format_string_error`, rendered on first use.
     /// Most entries never need it, so it is not built at parse time.
     /// It is cached because [`Self::raw_message`] returns a `&str` that must live as long as the entry.
-    pub(crate) format_string_error_text: OnceCell<String>,
+    pub format_string_error_text: OnceCell<String>,
 }
 
 impl<'a, 'b> LogEntry<'a, 'b> {

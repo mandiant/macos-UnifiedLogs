@@ -2,3 +2,5 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 Cargo.lock
+.venv/
+*.so

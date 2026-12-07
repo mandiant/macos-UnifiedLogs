@@ -16,7 +16,7 @@ use uuid::Uuid;
 /// The size of the raw header chunk in bytes (without the preamble).
 pub const RAW_HEADER_CHUNK_SIZE: usize = 208;
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct RawHeaderChunk<'a> {
     /// Timebase numerator
     ///

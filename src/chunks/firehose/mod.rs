@@ -27,7 +27,7 @@ use entry::RawFirehoseEntryReader;
 ///
 /// Field names match the original `FirehosePreamble` (with typo fixes:
 /// `base_continous_time` → `base_continuous_time`, `unkonwn2` → `unknown2`).
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct RawFirehose<'a> {
     pub first_proc_id: u64,
     pub second_proc_id: u32,

@@ -1,0 +1,6 @@
+kind: Fixed
+body: |
+  Decoder annotations are matched by whole comma-separated token instead of substring:
+  `%{public, errno}d` is now decoded, and a token no longer selects a decoder whose name it
+  only contains (`mdns:addrmv_upper` was decoded as `mdns:addrmv`).
+time: 2026-12-04T00:00:02.000000000Z

@@ -21,7 +21,7 @@ fn test_parse_log_gg() {
 
     let mut flags = HashMap::new();
     visit_logarchive_tracev3_file(&test_path, "Persist/0000000000000001.tracev3", |results| {
-        log_flag_counts(&results, &mut flags);
+        log_flag_counts(results, &mut flags);
     })
     .unwrap();
 

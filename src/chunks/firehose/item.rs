@@ -80,7 +80,7 @@ pub struct RawFirehoseItem<'a> {
 }
 
 /// Result of parsing `items_data`.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct RawFirehoseItemData<'a> {
     pub unknown_item: u8,
     pub items: Vec<RawFirehoseItem<'a>>,
@@ -247,8 +247,10 @@ pub fn parse_items_data<'a>(
         let str_size = item.item_size as usize;
         let kind = item.item_type;
 
-        if input.is_empty() {
-            break;
+        // A zero-size item needs no data: only a missing payload leaves items pending, and the
+        // zero-size items after it still get their empty value.
+        if input.is_empty() && str_size > 0 {
+            continue;
         }
 
         // Clamp to available data.
@@ -630,6 +632,44 @@ mod tests {
         assert_eq!(result.items.len(), 2);
         assert_eq!(result.items[0].value, RawItemValue::Str("ab"));
         assert_eq!(result.items[1].value, RawItemValue::Pending);
+        assert!(remaining.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn test_parse_zero_size_items_after_data_end() -> anyhow::Result<()> {
+        let items_data: &[u8] = &[
+            0, 3, // unknown_item=0, number_items=3
+            32, 4, 0, 0, 2, 0, // item 0: type=0x20(String), size=4, offset=0, str_size=2
+            32, 4, 2, 0, 0, 0, // item 1: type=0x20(String), size=4, offset=2, str_size=0
+            0x32, 4, 2, 0, 0, 0, // item 2: type=0x32(Arbitrary), size=4, offset=2, str_size=0
+            b'a', 0, // string data for item 0: items 1 and 2 have none
+        ];
+
+        let (remaining, result) = parse_items_data(items_data, FirehoseFlags::empty()).unwrap();
+
+        assert_eq!(result.items.len(), 3);
+        assert_eq!(result.items[0].value, RawItemValue::Str("a"));
+        assert_eq!(result.items[1].value, RawItemValue::Str(""));
+        assert_eq!(result.items[2].value, RawItemValue::Bytes(&[]));
+        assert!(remaining.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn test_parse_zero_size_items_after_missing_data() -> anyhow::Result<()> {
+        // No string data follows the descriptors: item 0's payload is missing.
+        let items_data: &[u8] = &[
+            0, 2, // unknown_item=0, number_items=2
+            32, 4, 0, 0, 2, 0, // item 0: type=0x20(String), size=4, offset=0, str_size=2
+            32, 4, 2, 0, 0, 0, // item 1: type=0x20(String), size=4, offset=2, str_size=0
+        ];
+
+        let (remaining, result) = parse_items_data(items_data, FirehoseFlags::empty()).unwrap();
+
+        assert_eq!(result.items.len(), 2);
+        assert_eq!(result.items[0].value, RawItemValue::Pending);
+        assert_eq!(result.items[1].value, RawItemValue::Str(""));
         assert!(remaining.is_empty());
         Ok(())
     }

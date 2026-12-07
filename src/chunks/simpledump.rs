@@ -19,7 +19,7 @@ use uuid::Uuid;
 ///
 /// This struct represents the data *after* the 16-byte preamble (which is
 /// already parsed by `RawChunksReader` into `RawChunk.preamble`).
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct RawSimpleDump<'a> {
     /// First Proc ID value
     ///

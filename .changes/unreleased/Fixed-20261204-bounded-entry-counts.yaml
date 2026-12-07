@@ -1,0 +1,6 @@
+kind: Fixed
+body: |
+  A corrupted entry count in a UUIDText or shared cache strings file no longer reserves memory
+  for billions of entries, which could abort the process: the reservation is capped by the
+  size of the file.
+time: 2026-12-04T00:00:10.000000000Z

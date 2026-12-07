@@ -1,0 +1,5 @@
+kind: Fixed
+body: |
+  A `%.Ns` precision that ends inside a multi-byte UTF-8 character no longer panics: the string
+  stops before that character.
+time: 2026-12-04T00:00:08.000000000Z

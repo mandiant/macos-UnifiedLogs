@@ -6,18 +6,12 @@
 // See the License for the specific language governing permissions and limitations under the License.
 
 use super::DecoderError;
-use crate::helpers::decode_standard;
 use uuid::Uuid;
 
 /// Get UUID string from log object
-pub(crate) fn parse_uuid(input: &str) -> Result<Uuid, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "parse uuid",
-        message: "Failed to base64 decode uuid data",
-    })?;
-    let uuid = Uuid::from_slice(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn parse_uuid(input: &[u8]) -> Result<Uuid, DecoderError<'_>> {
+    let uuid = Uuid::from_slice(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "parse uuid",
         message: "Failed to parse uuid from decoded data",
     })?;
@@ -30,7 +24,10 @@ mod tests {
 
     #[test]
     fn test_parse_uuid() {
-        let test_data = "hZV+HTbETtKGqAZXvN3ikw==";
+        let test_data = &[
+            0x85, 0x95, 0x7e, 0x1d, 0x36, 0xc4, 0x4e, 0xd2, 0x86, 0xa8, 0x06, 0x57, 0xbc, 0xdd,
+            0xe2, 0x93,
+        ];
         let results = parse_uuid(test_data).unwrap();
         assert_eq!(
             results,
