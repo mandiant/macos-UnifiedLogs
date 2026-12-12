@@ -16,3 +16,4 @@ rules:
       - EmbarkStudios/cargo-deny-action
       - github/codeql-action/upload-sarif
       - zizmorcore/zizmor-action
+      - PyO3/maturin-action
