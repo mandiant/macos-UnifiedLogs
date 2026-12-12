@@ -11,14 +11,14 @@ rust-version = "1.88"
 
 [dependencies]
 nom = "8.0.0"
-serde_json = "1.0.154"
-serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+serde = { version = "1.0.230", features = ["derive"] }
 tracing = "0.1.44"
 lz4_flex = "0.14.2"
 plist = "1.10.5"
 uuid = { version = "1.29.3", default-features = false, features = ["serde"] }
 base64 = "0.23.1"
-jiff = { version = "1.0.3", default-features = false }
+jiff = { version = "1.1.1", default-features = false }
 sunlight = "0.3.0"
 strum = { version = "0.28.0", features = ["derive"] }
 thiserror = "2.0.21"
