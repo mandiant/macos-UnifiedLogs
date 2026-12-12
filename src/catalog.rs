@@ -17,7 +17,7 @@ use nom::{
 use tracing::{debug, error, warn};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct RawCatalogChunk<'a> {
     /// offset relative to start of catalog UUIDs
     pub catalog_subsystem_strings_offset: u16,
@@ -48,7 +48,7 @@ pub struct SubsystemInfo<'a> {
     pub category: &'a str,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct CatalogPersona<'a> {
     persona_id: u32,
     persona_type: u32,
@@ -279,7 +279,7 @@ impl<'a> RawCatalogChunk<'a> {
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub struct CatalogProcessInfoKey(pub u64, pub u32);
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ProcessInfoEntry {
     pub index: u16,
     /// flags?
@@ -390,7 +390,7 @@ impl ProcessInfoEntry {
     }
 }
 /// Part of `ProcessInfoEntry`
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ProcessUUIDEntry {
     pub size: u32,
     pub unknown: u32,
@@ -459,7 +459,7 @@ impl ProcessInfoSubsystem {
 }
 
 /// Part of `CatalogChunk`, possible 64-bit alignment padding at end
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct CatalogSubchunk {
     pub start: u64,
     pub end: u64,

@@ -1,0 +1,9 @@
+kind: Fixed
+body: |
+  `%u`, `%x` and `%o` read their argument as unsigned, at the size it was logged with, as
+  `printf` does: a 4-byte -1 shows as `4294967295` and `FFFFFFFF`, and a `kIOReturn` error as
+  `E00002C2`, instead of `-1`, `FFFFFFFFFFFFFFFF` and `FFFFFFFFE00002C2`. References: Apple's
+  [printf(3)](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/printf.3.html)
+  ("unsigned octal (o), unsigned decimal (u), or unsigned hexadecimal (x and X) notation") and
+  [POSIX fprintf](https://pubs.opengroup.org/onlinepubs/9799919799/functions/fprintf.html).
+time: 2026-12-04T00:00:11.000000000Z

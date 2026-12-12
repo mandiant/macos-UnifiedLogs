@@ -1,0 +1,5 @@
+kind: Fixed
+body: |
+  `%{mdns:addrmv_upper}d` values are decoded as `ADD`/`RMV`, as Apple's `log` does; they were
+  decoded by the `mdns:addrmv` decoder as `add`/`rmv`.
+time: 2026-12-04T00:00:01.000000000Z

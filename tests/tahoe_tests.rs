@@ -200,7 +200,7 @@ fn test_build_log_tahoe() {
             midnight += 1;
         }
 
-        let (strings, numbers, precisions, private_numbers) = item_kind_counts(&results);
+        let (strings, numbers, precisions, private_numbers) = item_kind_counts(results);
         string_count += strings;
         number_count += numbers;
         precision_count += precisions;
@@ -370,7 +370,7 @@ fn test_visit_in_memory_provider_matches_logarchive() {
     let mut archive_digest = DefaultHasher::new();
     visit_logarchive(&test_path, |entry| {
         archive_count += 1;
-        digest(&entry, &mut archive_digest);
+        digest(entry, &mut archive_digest);
     })
     .unwrap();
 
@@ -378,7 +378,7 @@ fn test_visit_in_memory_provider_matches_logarchive() {
     let mut memory_digest = DefaultHasher::new();
     visit_provider(&memory_provider, |entry| {
         memory_count += 1;
-        digest(&entry, &mut memory_digest);
+        digest(entry, &mut memory_digest);
     })
     .unwrap();
 

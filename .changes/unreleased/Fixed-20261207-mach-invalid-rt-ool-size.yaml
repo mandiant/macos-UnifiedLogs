@@ -1,0 +1,7 @@
+kind: Fixed
+body: |
+  `%{mach.errno}d` decodes `MACH_SEND_INVALID_RT_OOL_SIZE` (`0x10000015`) as
+  `(ipc/send) invalid rt ool size`; the table had 4294967644, a value no 32-bit `kern_return_t`
+  can hold
+  (<https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/message.h>).
+time: 2026-12-07T00:00:01.000000000Z

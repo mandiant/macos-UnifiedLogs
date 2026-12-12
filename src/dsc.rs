@@ -15,7 +15,7 @@ use super::helpers::utf8_str_from_cstring;
 
 const DSC_SIGNATURE: u32 = 0x6473_6368; // "dsch"
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct RawRangeDescriptor<'a> {
     pub range_offset: u64,
     pub data_offset: u32,
@@ -24,7 +24,7 @@ pub struct RawRangeDescriptor<'a> {
     pub strings: &'a [u8],
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct RawUuidDescriptor<'a> {
     pub text_offset: u64,
     pub text_size: u32,
@@ -33,7 +33,11 @@ pub struct RawUuidDescriptor<'a> {
     pub path_string: &'a str,
 }
 
-#[derive(Debug, Clone)]
+/// A parsed shared cache strings (DSC) file: the format strings of the shared cache libraries.
+///
+/// Build it with [`Self::parse`]. The range lookup index is built there, so changing `ranges`
+/// afterwards does not update what [`Self::format_string`] finds.
+#[derive(Debug)]
 pub struct RawSharedCacheStrings<'a> {
     pub major_version: u16,
     pub minor_version: u16,
@@ -163,14 +167,16 @@ impl<'a> RawSharedCacheStrings<'a> {
         let (input, number_ranges) = le_u32(input)?;
         let (mut input, number_uuids) = le_u32(input)?;
 
-        let mut ranges = Vec::with_capacity(number_ranges as usize);
+        // A range takes at least 16 bytes and a UUID 28:
+        // a corrupted count cannot reserve more than the input holds.
+        let mut ranges = Vec::with_capacity((number_ranges as usize).min(input.len() / 16));
         for _ in 0..number_ranges {
             let (next, range) = parse_range(input, major_version)?;
             input = next;
             ranges.push(range);
         }
 
-        let mut uuids = Vec::with_capacity(number_uuids as usize);
+        let mut uuids = Vec::with_capacity((number_uuids as usize).min(input.len() / 28));
         for _ in 0..number_uuids {
             let (next, uuid) = parse_uuid(input, major_version)?;
             input = next;
@@ -440,6 +446,18 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn test_parse_corrupted_counts() {
+        for (number_ranges, number_uuids) in [(u32::MAX, 0), (0, u32::MAX)] {
+            let mut data = DSC_SIGNATURE.to_le_bytes().to_vec();
+            data.extend_from_slice(&[1, 0, 0, 0]); // major_version=1, minor_version=0
+            data.extend_from_slice(&number_ranges.to_le_bytes());
+            data.extend_from_slice(&number_uuids.to_le_bytes());
+
+            assert!(RawSharedCacheStrings::parse(&data).is_err());
+        }
+    }
+
     fn range(range_offset: u64, range_size: u32) -> RawRangeDescriptor<'static> {
         RawRangeDescriptor {
             range_offset,
@@ -486,13 +504,13 @@ mod tests {
         // Every list of 3 ranges with start in 0..6 and size in 0..4 (13,824 lists): all
         // the ways ranges can be nested, overlap, touch or coincide. A size-0 range
         // contains nothing, so this also covers lists of 0, 1 or 2 ranges.
-        let shapes: Vec<_> = (0..6)
-            .flat_map(|start| (0..4).map(move |size| range(start, size)))
+        let shapes: Vec<(u64, u32)> = (0..6)
+            .flat_map(|start| (0..4).map(move |size| (start, size)))
             .collect();
         for &a in &shapes {
             for &b in &shapes {
                 for &c in &shapes {
-                    let ranges = [a, b, c];
+                    let ranges = [range(a.0, a.1), range(b.0, b.1), range(c.0, c.1)];
                     let segments = build_segments(&ranges);
 
                     // For every offset: the first range in file order that contains it.

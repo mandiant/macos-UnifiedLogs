@@ -1,0 +1,9 @@
+kind: Changed
+body: |
+  The decoders of codes, numbers and bytes (errno, Open Directory, Core Location, DNS, `time_t`,
+  addresses, …), given a value of a type they do not read, now write
+  `Unexpected value type: expected an integer` or `Unexpected value type: expected bytes`,
+  instead of a leftover base64 error (`Failed to base64 decode …`) or an "unknown" message quoting
+  the value in base64. The decoders with a default (`BOOL`/`bool`, `mdns:yesno`, `mdns:acceptable`,
+  `mdns:addrmv`, `mdns:addrmv_upper`, `darwin.mode`) still write it for such values.
+time: 2026-12-04T00:00:03.000000000Z

@@ -1,0 +1,6 @@
+kind: Changed
+body: |
+  `LogarchiveProvider`, `LiveSystemProvider` and `InMemoryProvider` no longer implement `Clone`:
+  the providers are only read, so pass them by reference instead of copying their file indexes
+  or buffers.
+time: 2026-12-04T00:00:15.000000000Z

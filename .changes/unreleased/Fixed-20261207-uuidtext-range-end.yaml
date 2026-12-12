@@ -1,0 +1,5 @@
+kind: Fixed
+body: |
+  A format string offset at the end of a `UUIDText` range (only in a corrupted file) is not found,
+  instead of reading the next range's first string or the image path as the format string.
+time: 2026-12-07T00:00:03.000000000Z

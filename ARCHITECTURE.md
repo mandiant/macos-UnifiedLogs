@@ -65,7 +65,7 @@ A high-level overview of the macos-unifiedlogs design.
                         │
                         │  %{annotation} specifiers → custom decoders
                         ▼
-             ┌── decode_annotation() ──────────────────────────┐
+             ┌── find_decoder() ───────────────────────────────┐
              │ DNS · network · location · time · UUID           │
              │ OpenDirectory · Darwin · bool · config           │
              └──────────────────────────────────────────────────┘

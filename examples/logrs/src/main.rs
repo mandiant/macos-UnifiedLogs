@@ -134,7 +134,7 @@ fn live(writer: &mut OutputWriter, only_timesync: bool, only_uuidtext: bool) {
 
     let mut index = 0;
     visit_live_system(|entry| {
-        writer.write_log(index, &entry).unwrap();
+        writer.write_log(index, entry).unwrap();
         index += 1;
     })
     .unwrap();
@@ -163,7 +163,7 @@ fn logarchive(path: PathBuf, writer: &mut OutputWriter, only_timesync: bool, onl
 
     let mut index = 0;
     visit_logarchive(&path, |entry| {
-        writer.write_log(index, &entry).unwrap();
+        writer.write_log(index, entry).unwrap();
         index += 1;
     })
     .unwrap();

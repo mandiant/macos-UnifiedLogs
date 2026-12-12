@@ -19,7 +19,7 @@ const CUSTOM_DECODER: u32 = 3;
 ///
 /// This struct represents the data *after* the 16-byte preamble (which is
 /// already parsed by `RawChunksReader` into `RawChunk.preamble`).
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct RawStatedump<'a> {
     pub first_proc_id: u64,
     pub second_proc_id: u32,

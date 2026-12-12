@@ -16,52 +16,15 @@ use base64::Engine;
 
 use super::chunks::firehose::item::{RawFirehoseItem, RawItemKind, RawItemValue};
 use super::decoders::darwin::errno_codes;
+use super::decoders::decoder::find_decoder;
 use std::borrow::Cow;
-use std::fmt::Write;
-
-// ---------------------------------------------------------------------------
-// Apple annotation decoder
-// ---------------------------------------------------------------------------
-
-/// Decode an Apple-annotated log value (e.g. `%{network:in_addr}d`, `%{uuid_t}s`).
-///
-/// Converts the raw item value to a string, then dispatches to the appropriate
-/// decoder based on the annotation. Returns `None` if the annotation is not
-/// recognized or the decoder fails — the caller falls back to normal formatting.
-fn decode_annotation(annotation: &str, item: &RawFirehoseItem<'_>) -> Option<String> {
-    if !crate::decoders::decoder::should_be_decoded(annotation) {
-        return None;
-    }
-
-    let value_str: String = match &item.value {
-        RawItemValue::I64(n) => n.to_string(),
-        RawItemValue::U64(n) => n.to_string(),
-        RawItemValue::Str(s) => (*s).to_string(),
-        RawItemValue::Bytes(b) => base64::engine::general_purpose::STANDARD.encode(b),
-        RawItemValue::Private { .. } => return None,
-        // Old pipeline calls decoders with empty string for size-0 items. Most decoders will fail
-        // on empty input and we'll return None below, matching the fallthrough behavior.
-        RawItemValue::Empty | RawItemValue::Pending | RawItemValue::Null => String::new(),
-    };
-
-    // Replicate check_objects: mask.hash + BaseRaw (0xf2) → return base64 as-is,
-    // bypassing all decoders and formatting (matches old pipeline behavior).
-    if annotation.contains("mask.hash") && item.item_type == RawItemKind::BaseRaw {
-        return Some(value_str);
-    }
-
-    match crate::decoders::decoder::to_decoded_value(annotation, &value_str) {
-        Ok(Some(decoded)) => Some(decoded.to_string()),
-        Err(err) => Some(err.to_string()),
-        _ => None,
-    }
-}
+use std::fmt::{Display, Write};
 
 // ---------------------------------------------------------------------------
 // FormatSpec
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct FormatSpec {
     left_justify: bool,
     show_sign: bool,
@@ -95,7 +58,11 @@ impl FormatSpec {
 // ---------------------------------------------------------------------------
 
 fn is_int_conversion(c: char) -> bool {
-    matches!(c, 'd' | 'D' | 'i' | 'u' | 'U')
+    matches!(c, 'd' | 'D' | 'i')
+}
+
+fn is_unsigned_conversion(c: char) -> bool {
+    matches!(c, 'u' | 'U')
 }
 
 fn is_float_conversion(c: char) -> bool {
@@ -171,6 +138,19 @@ fn extract_int(value: &RawItemValue<'_>) -> i64 {
     }
 }
 
+/// The value as unsigned, at the item's width, for `%u`, `%x` and `%o`, which read their
+/// argument as unsigned. Number items are stored sign-extended: a 4-byte -1 is `0xFFFF_FFFF`,
+/// not `u64::MAX`.
+fn extract_uint(item: &RawFirehoseItem<'_>) -> u64 {
+    let n = extract_int(&item.value).cast_unsigned();
+    match (&item.value, item.item_size) {
+        (RawItemValue::I64(_), 1) => n & 0xFF,
+        (RawItemValue::I64(_), 2) => n & 0xFFFF,
+        (RawItemValue::I64(_), 4) => n & 0xFFFF_FFFF,
+        _ => n,
+    }
+}
+
 fn extract_float(value: &RawItemValue<'_>) -> f64 {
     match value {
         RawItemValue::I64(n) => f64::from_bits((*n).cast_unsigned()),
@@ -198,7 +178,7 @@ fn apply_format(output: &mut String, item: &RawFirehoseItem<'_>, spec: &FormatSp
 
     if is_error_conversion(c) {
         let n = extract_int(&item.value);
-        let _ = write!(output, "{}", errno_codes(&n.to_string()));
+        let _ = write!(output, "{}", errno_codes(n));
         return;
     }
 
@@ -252,15 +232,18 @@ fn apply_format(output: &mut String, item: &RawFirehoseItem<'_>, spec: &FormatSp
         return;
     }
 
+    if is_unsigned_conversion(c) {
+        apply_int_format(output, extract_uint(item), spec);
+        return;
+    }
+
     if is_hex_conversion(c) {
-        let n = extract_int(&item.value);
-        apply_hex_format(output, n, spec);
+        apply_hex_format(output, extract_uint(item), spec);
         return;
     }
 
     if is_octal_conversion(c) {
-        let n = extract_int(&item.value);
-        apply_octal_format(output, n, spec);
+        apply_octal_format(output, extract_uint(item), spec);
         return;
     }
 
@@ -284,8 +267,13 @@ fn apply_string_format(output: &mut String, s: &str, spec: &FormatSpec) {
         spec.precision
     };
 
+    // The precision counts bytes, as in C: stop before a character it would cut.
     let displayed = if spec.has_precision && effective_precision < s.len() {
-        &s[..effective_precision]
+        let end = (0..=effective_precision)
+            .rev()
+            .find(|&end| s.is_char_boundary(end))
+            .unwrap_or(0);
+        s.get(..end).unwrap_or_default()
     } else {
         s
     };
@@ -316,13 +304,18 @@ fn apply_string_format(output: &mut String, s: &str, spec: &FormatSpec) {
 
 // --- Integer formatting ---
 
-fn apply_int_format(output: &mut String, n: i64, spec: &FormatSpec) {
+fn apply_int_format<N: Display + PartialOrd + Default>(
+    output: &mut String,
+    n: N,
+    spec: &FormatSpec,
+) {
     if !spec.has_width && !spec.show_sign {
         let _ = write!(output, "{n}");
         return;
     }
 
-    let plus = if spec.show_sign && n >= 0 { "+" } else { "" };
+    let negative = n < N::default();
+    let plus = if spec.show_sign && !negative { "+" } else { "" };
     let formatted = format!("{n}");
     let core = format!("{plus}{formatted}");
 
@@ -330,9 +323,9 @@ fn apply_int_format(output: &mut String, n: i64, spec: &FormatSpec) {
         let pad = spec.width - core.len();
         if spec.zero_pad && !spec.left_justify {
             // Zero-pad: sign before zeros
-            if n < 0 {
+            if negative {
                 output.push('-');
-                let digits = &formatted[1..]; // skip '-'
+                let digits = formatted.strip_prefix('-').unwrap_or(&formatted);
                 let pad = spec.width - 1 - digits.len() - plus.len();
                 output.push_str(plus);
                 for _ in 0..pad {
@@ -364,7 +357,7 @@ fn apply_int_format(output: &mut String, n: i64, spec: &FormatSpec) {
 
 // --- Hex formatting (legacy: always uppercase) ---
 
-fn apply_hex_format(output: &mut String, n: i64, spec: &FormatSpec) {
+fn apply_hex_format(output: &mut String, n: u64, spec: &FormatSpec) {
     let plus = if spec.show_sign { "+" } else { "" };
 
     if !spec.has_width {
@@ -421,7 +414,7 @@ fn apply_hex_format(output: &mut String, n: i64, spec: &FormatSpec) {
 
 // --- Octal formatting ---
 
-fn apply_octal_format(output: &mut String, n: i64, spec: &FormatSpec) {
+fn apply_octal_format(output: &mut String, n: u64, spec: &FormatSpec) {
     let plus = if spec.show_sign { "+" } else { "" };
 
     // Legacy: uses Rust's `#o` which gives `0o` prefix
@@ -439,7 +432,7 @@ fn apply_octal_format(output: &mut String, n: i64, spec: &FormatSpec) {
             output.push_str(plus);
             if spec.alternate {
                 output.push_str("0o");
-                let digits = &oct_str[2..]; // skip "0o"
+                let digits = oct_str.strip_prefix("0o").unwrap_or(&oct_str);
                 for _ in 0..spec.width.saturating_sub(plus.len() + 2 + digits.len()) {
                     output.push('0');
                 }
@@ -489,7 +482,7 @@ fn apply_float_format(output: &mut String, f: f64, spec: &FormatSpec) {
             // Sign before zeros
             if f < 0.0 {
                 output.push('-');
-                let digits = &formatted[1..]; // skip '-'
+                let digits = formatted.strip_prefix('-').unwrap_or(&formatted);
                 output.push_str(plus);
                 for _ in 0..spec.width.saturating_sub(1 + plus.len() + digits.len()) {
                     output.push('0');
@@ -892,9 +885,20 @@ fn format_annotated_item(
         return;
     }
 
-    // Try apple decoder
-    if let Some(decoded) = decode_annotation(annotation, item) {
-        result.push_str(&decoded);
+    // A masked hash (kind 0xf2, logged with `mask.hash`) stands for a value that is not in
+    // the log: show its bytes as base64, without decoding or formatting.
+    if item.item_type == RawItemKind::BaseRaw {
+        if let RawItemValue::Bytes(bytes) = item.value {
+            base64::engine::general_purpose::STANDARD.encode_string(bytes, result);
+        }
+        *item_index += 1;
+        return;
+    }
+
+    // Apple decoder (e.g. `%{network:in_addr}d`, `%{uuid_t}s`): writes the decoded value
+    // or the decoder's error. Without one, the value is formatted normally.
+    if let Some(decoder) = find_decoder(annotation) {
+        decoder.write(result, &item.value);
         *item_index += 1;
         return;
     }
@@ -947,6 +951,7 @@ fn item_to_string(item: &RawFirehoseItem<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chunks::firehose::item::RawItemValue::{Bytes, Empty, I64, Null, Pending, Str, U64};
     use crate::chunks::firehose::item::{RawFirehoseItem, RawItemValue};
     use test_case::test_case;
 
@@ -1027,6 +1032,36 @@ mod tests {
         format_message(Some(fmt), &[i64_item(n)])
     }
 
+    // Number items are stored sign-extended: `%u`, `%x` and `%o` read them as unsigned, at
+    // the item's width.
+    #[test_case("%u", 1, -1           => "255" ; "unsigned 1 byte")]
+    #[test_case("%u", 2, -1           => "65535" ; "unsigned 2 bytes")]
+    #[test_case("%u", 4, -1           => "4294967295" ; "unsigned 4 bytes")]
+    #[test_case("%u", 8, -1           => "18446744073709551615" ; "unsigned 8 bytes")]
+    #[test_case("%5u", 1, -1          => "  255" ; "unsigned width")]
+    #[test_case("%x", 4, -1           => "FFFFFFFF" ; "hex 4 bytes")]
+    #[test_case("%x", 4, -536_870_206 => "E00002C2" ; "hex 4 bytes error code")]
+    #[test_case("%x", 8, -1           => "FFFFFFFFFFFFFFFF" ; "hex 8 bytes")]
+    #[test_case("%08x", 2, -2         => "0000FFFE" ; "hex zero pad")]
+    #[test_case("%o", 2, -1           => "177777" ; "octal 2 bytes")]
+    #[test_case("%d", 4, -1           => "-1" ; "signed 4 bytes")]
+    fn test_format_unsigned(fmt: &str, item_size: u16, n: i64) -> String {
+        let item = RawFirehoseItem {
+            item_type: RawItemKind::Number,
+            item_size,
+            value: RawItemValue::I64(n),
+        };
+        format_message(Some(fmt), &[item])
+    }
+
+    #[test]
+    fn test_format_unsigned_u64() {
+        assert_eq!(
+            format_message(Some("%llu"), &[u64_item(u64::MAX)]),
+            "18446744073709551615"
+        );
+    }
+
     #[test]
     fn octal() {
         let result = format_message(Some("%o"), &[i64_item(493)]);
@@ -1074,6 +1109,9 @@ mod tests {
     #[test_case("%-10s|", "hi"     => "hi        |" ; "left justify")]
     #[test_case("%.3s", "hello"    => "hel" ; "string precision")]
     #[test_case("%.0s", "hello"    => "hello" ; "zero string precision")]
+    #[test_case("%.2s", "aé"       => "a" ; "string precision inside a character")]
+    #[test_case("%.1s", "é"        => "" ; "string precision inside the first character")]
+    #[test_case("%.3s", "aé"       => "aé" ; "string precision after a character")]
     #[test_case("%{public}s", "hi" => "hi" ; "apple public")]
     #[test_case("value: %@", "objc_value" => "value: objc_value" ; "at sign")]
     #[test_case(
@@ -1101,6 +1139,9 @@ mod tests {
     #[test]
     fn test_private_item() {
         let result = format_message(Some("%{public}s"), &[private_item()]);
+        assert_eq!(result, "<private>");
+        // A private value is never decoded.
+        let result = format_message(Some("%{bool}d"), &[private_item()]);
         assert_eq!(result, "<private>");
     }
 
@@ -1210,5 +1251,312 @@ mod tests {
             "1201BC1D0 - ProcessThrottlerTimedActivity::activityTimedOut: \
              View was recently visible (timeout: 240 sec)"
         );
+    }
+
+    /// What the annotation's decoder writes for the item, `None` when no decoder applies.
+    fn decoded(annotation: &str, item: &RawFirehoseItem<'_>) -> Option<String> {
+        find_decoder(annotation).map(|decoder| {
+            let mut out = String::new();
+            decoder.write(&mut out, &item.value);
+            out
+        })
+    }
+
+    /// Pins what the decoders write for each annotation and raw value.
+    ///
+    /// Each decoder gets its real value type first (from the test logarchives), then values
+    /// of unexpected types: the old pipeline turned every value into a string before
+    /// decoding, so these show what that produced. `None`: no decoder, the value is
+    /// formatted normally.
+    // Annotation matching
+    #[test_case("BOOL, bool", I64(0), Some("NO"); "first token selects ObjC BOOL")] // the first token with a decoder selects it
+    #[test_case("bool, BOOL", I64(0), Some("false"); "first token selects bool")]
+    #[test_case("public, bool, name=state", I64(1), Some("true"); "decoder token among others")]
+    #[test_case("public, errno", I64(2), Some("No such file or directory"); "decoder token after privacy")] // any token can select a decoder
+    #[test_case("public, boolean", I64(1), None; "token matches exactly")] // a token must match exactly, not a part of it
+    // Empty-like values
+    #[test_case("network:sockaddr", Pending, Some("Missing data: the log entry is truncated"); "network:sockaddr pending")]
+    #[test_case("network:sockaddr", Null, Some("<NULL>"); "network:sockaddr null")]
+    #[test_case("bool", Pending, Some("true"); "bool pending")]
+    #[test_case("bool", Null, Some("true"); "bool null")]
+    // No decoder
+    #[test_case("public", Str("x"), None; "no decoder public")]
+    #[test_case("private, sensitive", I64(1), None; "no decoder private sensitive")]
+    #[test_case("public, location:escape_only", Str("x"), None; "no decoder location escape only")]
+    #[test_case("signpost.description:begin_time", I64(1), None; "no decoder signpost")]
+    // BOOL
+    #[test_case("BOOL", I64(0), Some("NO"); "BOOL (ObjC) i64")]
+    #[test_case("BOOL", U64(0), Some("NO"); "BOOL (ObjC) u64")]
+    #[test_case("BOOL", Bytes(&[1, 0, 0, 0]), Some("YES"); "BOOL (ObjC) bytes")]
+    #[test_case("BOOL", Str("2"), Some("YES"); "BOOL (ObjC) int string")]
+    #[test_case("BOOL", Str("abc"), Some("YES"); "BOOL (ObjC) string")]
+    #[test_case("BOOL", Empty, Some("YES"); "BOOL (ObjC) empty")]
+    // bool
+    #[test_case("bool", I64(1), Some("true"); "bool i64")]
+    #[test_case("bool", U64(1), Some("true"); "bool u64")]
+    #[test_case("bool", Bytes(&[1, 0, 0, 0]), Some("true"); "bool bytes")]
+    #[test_case("bool", Str("2"), Some("true"); "bool int string")]
+    #[test_case("bool", Str("abc"), Some("true"); "bool string")]
+    #[test_case("bool", Empty, Some("true"); "bool empty")]
+    // darwin.errno
+    #[test_case("darwin.errno", I64(1), Some("Operation not permitted"); "darwin.errno i64")]
+    #[test_case("darwin.errno", U64(1), Some("Operation not permitted"); "darwin.errno u64")]
+    #[test_case("darwin.errno", U64(u64::MAX), Some("Restart syscall"); "darwin.errno u64 max")] // a logged -1, as `%d` prints it
+    #[test_case("darwin.errno", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "darwin.errno bytes")]
+    #[test_case("darwin.errno", Str("2"), Some("No such file or directory"); "darwin.errno int string")]
+    #[test_case("darwin.errno", Str("abc"), Some("Unexpected value type: expected an integer"); "darwin.errno string")]
+    #[test_case("darwin.errno", Empty, Some("Unexpected value type: expected an integer"); "darwin.errno empty")]
+    // mach.errno
+    #[test_case("mach.errno", I64(268435459), Some("(ipc/send) invalid destination port"); "mach.errno i64")]
+    #[test_case("mach.errno", U64(268435459), Some("(ipc/send) invalid destination port"); "mach.errno u64")]
+    #[test_case("mach.errno", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "mach.errno bytes")]
+    #[test_case("mach.errno", Str("2"), Some("Unknown mach errno: 2"); "mach.errno int string")]
+    #[test_case("mach.errno", Str("abc"), Some("Unexpected value type: expected an integer"); "mach.errno string")]
+    #[test_case("mach.errno", Empty, Some("Unexpected value type: expected an integer"); "mach.errno empty")]
+    // errno
+    #[test_case("errno", I64(2), Some("No such file or directory"); "errno i64")]
+    #[test_case("errno", U64(2), Some("No such file or directory"); "errno u64")]
+    #[test_case("errno", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "errno bytes")]
+    #[test_case("errno", Str("2"), Some("No such file or directory"); "errno int string")]
+    #[test_case("errno", Str("abc"), Some("Unexpected value type: expected an integer"); "errno string")]
+    #[test_case("errno", Empty, Some("Unexpected value type: expected an integer"); "errno empty")]
+    // darwin.mode
+    #[test_case("darwin.mode", I64(448), Some("-rwx------"); "darwin.mode i64")]
+    #[test_case("darwin.mode", U64(448), Some("-rwx------"); "darwin.mode u64")]
+    #[test_case("darwin.mode", Bytes(&[1, 0, 0, 0]), Some("----------"); "darwin.mode bytes")]
+    #[test_case("darwin.mode", Str("2"), Some("--------w-"); "darwin.mode int string")]
+    #[test_case("darwin.mode", Str("abc"), Some("----------"); "darwin.mode string")]
+    #[test_case("darwin.mode", Empty, Some("----------"); "darwin.mode empty")]
+    // odtypes:ODError
+    #[test_case("odtypes:ODError", I64(2), Some("Not Found"); "odtypes:ODError i64")]
+    #[test_case("odtypes:ODError", U64(2), Some("Not Found"); "odtypes:ODError u64")]
+    #[test_case("odtypes:ODError", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "odtypes:ODError bytes")]
+    #[test_case("odtypes:ODError", Str("2"), Some("Not Found"); "odtypes:ODError int string")]
+    #[test_case("odtypes:ODError", Str("abc"), Some("Unexpected value type: expected an integer"); "odtypes:ODError string")]
+    #[test_case("odtypes:ODError", Empty, Some("Unexpected value type: expected an integer"); "odtypes:ODError empty")]
+    // odtypes:mbridtype
+    #[test_case("odtypes:mbridtype", I64(6), Some("UUID"); "odtypes:mbridtype i64")]
+    #[test_case("odtypes:mbridtype", U64(6), Some("UUID"); "odtypes:mbridtype u64")]
+    #[test_case("odtypes:mbridtype", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "odtypes:mbridtype bytes")]
+    #[test_case("odtypes:mbridtype", Str("2"), Some("2"); "odtypes:mbridtype int string")]
+    #[test_case("odtypes:mbridtype", Str("abc"), Some("Unexpected value type: expected an integer"); "odtypes:mbridtype string")]
+    #[test_case("odtypes:mbridtype", Empty, Some("Unexpected value type: expected an integer"); "odtypes:mbridtype empty")]
+    // location:CLClientAuthorizationStatus
+    #[test_case("location:CLClientAuthorizationStatus", I64(2), Some("Denied"); "location:CLClientAuthorizationStatus i64")]
+    #[test_case("location:CLClientAuthorizationStatus", U64(2), Some("Denied"); "location:CLClientAuthorizationStatus u64")]
+    #[test_case("location:CLClientAuthorizationStatus", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "location:CLClientAuthorizationStatus bytes")]
+    #[test_case("location:CLClientAuthorizationStatus", Str("2"), Some("Denied"); "location:CLClientAuthorizationStatus int string")]
+    #[test_case("location:CLClientAuthorizationStatus", Str("abc"), Some("Unexpected value type: expected an integer"); "location:CLClientAuthorizationStatus string")]
+    #[test_case("location:CLClientAuthorizationStatus", Empty, Some("Unexpected value type: expected an integer"); "location:CLClientAuthorizationStatus empty")]
+    // location:CLDaemonStatus_Type::Reachability
+    #[test_case("location:CLDaemonStatus_Type::Reachability", I64(2), Some("Reachability Large"); "location:CLDaemonStatus_Type::Reachability i64")]
+    #[test_case("location:CLDaemonStatus_Type::Reachability", U64(2), Some("Reachability Large"); "location:CLDaemonStatus_Type::Reachability u64")]
+    #[test_case("location:CLDaemonStatus_Type::Reachability", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "location:CLDaemonStatus_Type::Reachability bytes")]
+    #[test_case("location:CLDaemonStatus_Type::Reachability", Str("2"), Some("Reachability Large"); "location:CLDaemonStatus_Type::Reachability int string")]
+    #[test_case("location:CLDaemonStatus_Type::Reachability", Str("abc"), Some("Unexpected value type: expected an integer"); "location:CLDaemonStatus_Type::Reachability string")]
+    #[test_case("location:CLDaemonStatus_Type::Reachability", Empty, Some("Unexpected value type: expected an integer"); "location:CLDaemonStatus_Type::Reachability empty")]
+    // location:CLSubHarvesterIdentifier
+    #[test_case("location:CLSubHarvesterIdentifier", I64(11), Some("\"Avenger\""); "location:CLSubHarvesterIdentifier i64")]
+    #[test_case("location:CLSubHarvesterIdentifier", U64(11), Some("\"Avenger\""); "location:CLSubHarvesterIdentifier u64")]
+    #[test_case("location:CLSubHarvesterIdentifier", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "location:CLSubHarvesterIdentifier bytes")]
+    #[test_case("location:CLSubHarvesterIdentifier", Str("2"), Some("\"Wifi\""); "location:CLSubHarvesterIdentifier int string")]
+    #[test_case("location:CLSubHarvesterIdentifier", Str("abc"), Some("Unexpected value type: expected an integer"); "location:CLSubHarvesterIdentifier string")]
+    #[test_case("location:CLSubHarvesterIdentifier", Empty, Some("Unexpected value type: expected an integer"); "location:CLSubHarvesterIdentifier empty")]
+    // location:IOMessage
+    #[test_case("location:IOMessage", I64(3758097008), Some("CanSystemSleep"); "location:IOMessage i64")]
+    #[test_case("location:IOMessage", U64(3758097008), Some("CanSystemSleep"); "location:IOMessage u64")]
+    #[test_case("location:IOMessage", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "location:IOMessage bytes")]
+    #[test_case("location:IOMessage", Str("2"), Some("Unknown IO Message"); "location:IOMessage int string")]
+    #[test_case("location:IOMessage", Str("abc"), Some("Unexpected value type: expected an integer"); "location:IOMessage string")]
+    #[test_case("location:IOMessage", Empty, Some("Unexpected value type: expected an integer"); "location:IOMessage empty")]
+    // time_t
+    #[test_case("time_t", I64(1787468400), Some("2026-08-23T07:00:00Z"); "time_t i64")]
+    #[test_case("time_t", U64(1787468400), Some("2026-08-23T07:00:00Z"); "time_t u64")]
+    #[test_case("time_t", U64(u64::MAX), Some("1969-12-31T23:59:59Z"); "time_t u64 negative")]
+    #[test_case("time_t", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "time_t bytes")]
+    #[test_case("time_t", Str("2"), Some("1970-01-01T00:00:02Z"); "time_t int string")]
+    #[test_case("time_t", Str("abc"), Some("Failed to parse timestamp"); "time_t string")]
+    #[test_case("time_t", Empty, Some("Unexpected value type: expected an integer"); "time_t empty")]
+    // mdns:dns.idflags
+    #[test_case("mdns:dns.idflags", I64(3199009024), Some("id: 0xBEAD, flags: 0x100 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 0, \n    Response Code: No Error"); "mdns:dns.idflags i64")]
+    #[test_case("mdns:dns.idflags", U64(3199009024), Some("id: 0xBEAD, flags: 0x100 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 0, \n    Response Code: No Error"); "mdns:dns.idflags u64")]
+    #[test_case("mdns:dns.idflags", I64(-1095958272), Some("id: 0xBEAD, flags: 0x100 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 0, \n    Response Code: No Error"); "mdns:dns.idflags i64 sign-extended")]
+    #[test_case("mdns:dns.idflags", I64(1 << 32), Some("Failed to convert ID Flags to int"); "mdns:dns.idflags wider than 32 bits")]
+    #[test_case("mdns:dns.idflags", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "mdns:dns.idflags bytes")]
+    #[test_case("mdns:dns.idflags", Str("2"), Some("id: 0x0, flags: 0x2 Opcode: QUERY, \n    Query Type: 0,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 0, \n    Recursion Available: 0, \n    Response Code: Server Failure"); "mdns:dns.idflags int string")]
+    #[test_case("mdns:dns.idflags", Str("abc"), Some("Failed to convert ID Flags to int"); "mdns:dns.idflags string")]
+    #[test_case("mdns:dns.idflags", Empty, Some("Unexpected value type: expected an integer"); "mdns:dns.idflags empty")]
+    // mdns:rrtype
+    #[test_case("mdns:rrtype", I64(1), Some("A"); "mdns:rrtype i64")]
+    #[test_case("mdns:rrtype", U64(1), Some("A"); "mdns:rrtype u64")]
+    #[test_case("mdns:rrtype", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "mdns:rrtype bytes")]
+    #[test_case("mdns:rrtype", Str("2"), Some("NS"); "mdns:rrtype int string")]
+    #[test_case("mdns:rrtype", Str("abc"), Some("Unexpected value type: expected an integer"); "mdns:rrtype string")]
+    #[test_case("mdns:rrtype", Empty, Some("Unexpected value type: expected an integer"); "mdns:rrtype empty")]
+    // mdns:nreason
+    #[test_case("mdns:nreason", I64(1), Some("no-data"); "mdns:nreason i64")]
+    #[test_case("mdns:nreason", U64(1), Some("no-data"); "mdns:nreason u64")]
+    #[test_case("mdns:nreason", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "mdns:nreason bytes")]
+    #[test_case("mdns:nreason", Str("2"), Some("nxdomain"); "mdns:nreason int string")]
+    #[test_case("mdns:nreason", Str("abc"), Some("Unexpected value type: expected an integer"); "mdns:nreason string")]
+    #[test_case("mdns:nreason", Empty, Some("Unexpected value type: expected an integer"); "mdns:nreason empty")]
+    // mdns:protocol
+    #[test_case("mdns:protocol", I64(1), Some("UDP"); "mdns:protocol i64")]
+    #[test_case("mdns:protocol", U64(1), Some("UDP"); "mdns:protocol u64")]
+    #[test_case("mdns:protocol", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "mdns:protocol bytes")]
+    #[test_case("mdns:protocol", Str("2"), Some("TCP"); "mdns:protocol int string")]
+    #[test_case("mdns:protocol", Str("abc"), Some("Unexpected value type: expected an integer"); "mdns:protocol string")]
+    #[test_case("mdns:protocol", Empty, Some("Unexpected value type: expected an integer"); "mdns:protocol empty")]
+    // mdns:dns.counts
+    #[test_case("mdns:dns.counts", I64(281474976710656), Some("Question Count: 1, Answer Record Count: 0, Authority Record Count: 0, Additional Record Count: 0"); "mdns:dns.counts i64")]
+    #[test_case("mdns:dns.counts", U64(281474976710656), Some("Question Count: 1, Answer Record Count: 0, Authority Record Count: 0, Additional Record Count: 0"); "mdns:dns.counts u64")]
+    #[test_case("mdns:dns.counts", I64(-1), Some("Question Count: 65535, Answer Record Count: 65535, Authority Record Count: 65535, Additional Record Count: 65535"); "mdns:dns.counts i64 negative")]
+    #[test_case("mdns:dns.counts", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "mdns:dns.counts bytes")]
+    #[test_case("mdns:dns.counts", Str("2"), Some("Question Count: 0, Answer Record Count: 0, Authority Record Count: 0, Additional Record Count: 2"); "mdns:dns.counts int string")]
+    #[test_case("mdns:dns.counts", Str("abc"), Some("Failed to convert counts to int"); "mdns:dns.counts string")]
+    #[test_case("mdns:dns.counts", Empty, Some("Unexpected value type: expected an integer"); "mdns:dns.counts empty")]
+    // mdns:addrmv
+    #[test_case("mdns:addrmv", I64(1), Some("add"); "mdns:addrmv i64")]
+    #[test_case("mdns:addrmv", U64(1), Some("add"); "mdns:addrmv u64")]
+    #[test_case("mdns:addrmv", Bytes(&[1, 0, 0, 0]), Some("rmv"); "mdns:addrmv bytes")]
+    #[test_case("mdns:addrmv", Str("2"), Some("add"); "mdns:addrmv int string")]
+    #[test_case("mdns:addrmv", Str("abc"), Some("rmv"); "mdns:addrmv string")]
+    #[test_case("mdns:addrmv", Empty, Some("rmv"); "mdns:addrmv empty")]
+    // mdns:addrmv_upper
+    #[test_case("mdns:addrmv_upper", I64(1), Some("ADD"); "mdns:addrmv_upper i64")]
+    #[test_case("mdns:addrmv_upper", U64(1), Some("ADD"); "mdns:addrmv_upper u64")]
+    #[test_case("mdns:addrmv_upper", Bytes(&[1, 0, 0, 0]), Some("RMV"); "mdns:addrmv_upper bytes")]
+    #[test_case("mdns:addrmv_upper", Str("2"), Some("ADD"); "mdns:addrmv_upper int string")]
+    #[test_case("mdns:addrmv_upper", Str("abc"), Some("RMV"); "mdns:addrmv_upper string")]
+    #[test_case("mdns:addrmv_upper", Empty, Some("RMV"); "mdns:addrmv_upper empty")]
+    // mdns:yesno
+    #[test_case("mdns:yesno", I64(0), Some("no"); "mdns:yesno i64")]
+    #[test_case("mdns:yesno", U64(0), Some("no"); "mdns:yesno u64")]
+    #[test_case("mdns:yesno", Bytes(&[1, 0, 0, 0]), Some("yes"); "mdns:yesno bytes")]
+    #[test_case("mdns:yesno", Str("2"), Some("yes"); "mdns:yesno int string")]
+    #[test_case("mdns:yesno", Str("abc"), Some("yes"); "mdns:yesno string")]
+    #[test_case("mdns:yesno", Empty, Some("yes"); "mdns:yesno empty")]
+    // mdns:acceptable
+    #[test_case("mdns:acceptable", I64(1), Some("acceptable"); "mdns:acceptable i64")]
+    #[test_case("mdns:acceptable", U64(1), Some("acceptable"); "mdns:acceptable u64")]
+    #[test_case("mdns:acceptable", Bytes(&[1, 0, 0, 0]), Some("acceptable"); "mdns:acceptable bytes")]
+    #[test_case("mdns:acceptable", Str("2"), Some("acceptable"); "mdns:acceptable int string")]
+    #[test_case("mdns:acceptable", Str("abc"), Some("acceptable"); "mdns:acceptable string")]
+    #[test_case("mdns:acceptable", Empty, Some("acceptable"); "mdns:acceptable empty")]
+    // mdns:gaiopts
+    #[test_case("mdns:gaiopts", I64(8), Some("0x8 {use-failover}"); "mdns:gaiopts i64")]
+    #[test_case("mdns:gaiopts", U64(8), Some("0x8 {use-failover}"); "mdns:gaiopts u64")]
+    #[test_case("mdns:gaiopts", Bytes(&[1, 0, 0, 0]), Some("Unexpected value type: expected an integer"); "mdns:gaiopts bytes")]
+    #[test_case("mdns:gaiopts", Str("2"), Some("Unknown DNS getaddrinfo options"); "mdns:gaiopts int string")]
+    #[test_case("mdns:gaiopts", Str("abc"), Some("Unexpected value type: expected an integer"); "mdns:gaiopts string")]
+    #[test_case("mdns:gaiopts", Empty, Some("Unexpected value type: expected an integer"); "mdns:gaiopts empty")]
+    // uuid_t
+    #[test_case("uuid_t", Bytes(&[156, 93, 34, 50, 145, 83, 79, 180, 173, 145, 222, 119, 243, 59, 208, 47]), Some("9C5D223291534FB4AD91DE77F33BD02F"); "uuid_t bytes")]
+    #[test_case("uuid_t", I64(2), Some("Unexpected value type: expected bytes"); "uuid_t i64")]
+    #[test_case("uuid_t", Str("abc"), Some("Unexpected value type: expected bytes"); "uuid_t string")]
+    #[test_case("uuid_t", Empty, Some("Failed to parse uuid from decoded data"); "uuid_t empty")]
+    // odtypes:mbr_details
+    #[test_case("odtypes:mbr_details", Bytes(&[35, 254, 255, 255, 255, 47, 76, 111, 99, 97, 108, 47, 68, 101, 102, 97, 117, 108, 116, 0]), Some("user: -2@/Local/Default"); "odtypes:mbr_details bytes")]
+    #[test_case("odtypes:mbr_details", I64(2), Some("Unexpected value type: expected bytes"); "odtypes:mbr_details i64")]
+    #[test_case("odtypes:mbr_details", Str("abc"), Some("Unexpected value type: expected bytes"); "odtypes:mbr_details string")]
+    #[test_case("odtypes:mbr_details", Empty, Some("Failed to get open directory member details"); "odtypes:mbr_details empty")]
+    // odtypes:nt_sid_t
+    #[test_case("odtypes:nt_sid_t", Bytes(&[1, 5, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0, 24, 89, 208, 111, 94, 184, 158, 169, 5, 67, 132, 29, 252, 5, 0, 0]), Some("S-1-5-21-1875925272-2845751390-495207173-1532"); "odtypes:nt_sid_t bytes")]
+    #[test_case("odtypes:nt_sid_t", I64(2), Some("Unexpected value type: expected bytes"); "odtypes:nt_sid_t i64")]
+    #[test_case("odtypes:nt_sid_t", Str("abc"), Some("Unexpected value type: expected bytes"); "odtypes:nt_sid_t string")]
+    #[test_case("odtypes:nt_sid_t", Empty, Some("Failed to get open directory sid details"); "odtypes:nt_sid_t empty")]
+    // location:SqliteResult
+    #[test_case("location:SqliteResult", Bytes(&[0, 0, 0, 0]), Some("SQLITE OK"); "location:SqliteResult bytes")]
+    #[test_case("location:SqliteResult", I64(2), Some("Unexpected value type: expected bytes"); "location:SqliteResult i64")]
+    #[test_case("location:SqliteResult", Str("abc"), Some("Unexpected value type: expected bytes"); "location:SqliteResult string")]
+    #[test_case("location:SqliteResult", Empty, Some("Failed to get sqlite error"); "location:SqliteResult empty")]
+    // location:_CLClientManagerStateTrackerState
+    #[test_case("location:_CLClientManagerStateTrackerState", Bytes(&[0, 0, 0, 0, 0, 0, 0, 0]), Some("{\"locationRestricted\":false, \"locationServicesEnabledStatus\":0}"); "location:_CLClientManagerStateTrackerState bytes")]
+    #[test_case("location:_CLClientManagerStateTrackerState", I64(2), Some("Unexpected value type: expected bytes"); "location:_CLClientManagerStateTrackerState i64")]
+    #[test_case("location:_CLClientManagerStateTrackerState", Str("abc"), Some("Unexpected value type: expected bytes"); "location:_CLClientManagerStateTrackerState string")]
+    #[test_case("location:_CLClientManagerStateTrackerState", Empty, Some("Failed to get client tracker data"); "location:_CLClientManagerStateTrackerState empty")]
+    // location:_CLLocationManagerStateTrackerState
+    #[test_case("location:_CLLocationManagerStateTrackerState", Bytes(&[0, 0, 0, 0, 0, 0, 240, 191, 0, 0, 0, 0, 0, 0, 89, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 240, 63, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some("{\n            \"distanceFilter\":-1, \n            \"desiredAccuracy\":100, \n            \"updatingLocation\":false, \n            \"requestingLocation\":false, \n            \"requestingRanging\":false, \n            \"updatingRanging\":false,\n            \"updatingHeading\":false,\n            \"headingFilter\":1,\n            \"allowsLocationPrompts\":true,\n            \"allowsAlteredAccessoryLocations\":false,\n            \"dynamicAccuracyReductionEnabled\":false,\n            \"previousAuthorizationStatusValid\":false,\n            \"previousAuthorizationStatus\":0,\n            \"limitsPrecision\":false,\n            \"activityType\":0,\n            \"pausesLocationUpdatesAutomatically\":1,\n            \"paused\":false,\n            \"allowsBackgroundLocationUpdates\":false,\n            \"showsBackgroundLocationIndicator\":false,\n            \"allowsMapCorrection\":true,\n            \"batchingLocation\":false,\n            \"updatingVehicleSpeed\":false,\n            \"updatingVehicleHeading\":false,\n            \"matchInfoEnabled\":false,\n            \"groundAltitudeEnabled\":false,\n            \"fusionInfoEnabled\":false,\n            \"courtesyPromptNeeded\":false,\n            \"isAuthorizedForWidgetUpdates\":false,\n        }"); "location:_CLLocationManagerStateTrackerState bytes")]
+    #[test_case("location:_CLLocationManagerStateTrackerState", I64(2), Some("Unexpected value type: expected bytes"); "location:_CLLocationManagerStateTrackerState i64")]
+    #[test_case("location:_CLLocationManagerStateTrackerState", Str("abc"), Some("Unexpected value type: expected bytes"); "location:_CLLocationManagerStateTrackerState string")]
+    #[test_case("location:_CLLocationManagerStateTrackerState", Empty, Some("Failed to get logon manager tracker data"); "location:_CLLocationManagerStateTrackerState empty")]
+    // network:in6_addr
+    #[test_case("network:in6_addr", Bytes(&[255, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 251]), Some("ff02::fb"); "network:in6_addr bytes")]
+    #[test_case("network:in6_addr", I64(2), Some("Unexpected value type: expected bytes"); "network:in6_addr i64")]
+    #[test_case("network:in6_addr", Str("abc"), Some("Unexpected value type: expected bytes"); "network:in6_addr string")]
+    #[test_case("network:in6_addr", Empty, Some("Failed to get ipv6"); "network:in6_addr empty")]
+    // network:in_addr
+    #[test_case("network:in_addr", Bytes(&[224, 0, 0, 251]), Some("224.0.0.251"); "network:in_addr bytes")]
+    #[test_case("network:in_addr", I64(16777343), Some("127.0.0.1"); "network:in_addr i64")] // `%{network:in_addr}d`
+    #[test_case("network:in_addr", U64(16777343), Some("127.0.0.1"); "network:in_addr u64")]
+    #[test_case("network:in_addr", Str("abc"), Some("Unexpected value type: expected bytes"); "network:in_addr string")]
+    #[test_case("network:in_addr", Empty, Some("Failed to get ipv4"); "network:in_addr empty")]
+    // network:sockaddr
+    #[test_case("network:sockaddr", Bytes(&[16, 2, 0, 0, 184, 28, 137, 103, 0, 0, 0, 0, 0, 0, 0, 0]), Some("184.28.137.103"); "network:sockaddr bytes")]
+    #[test_case("network:sockaddr", I64(2), Some("Unexpected value type: expected bytes"); "network:sockaddr i64")]
+    #[test_case("network:sockaddr", Str("abc"), Some("Unexpected value type: expected bytes"); "network:sockaddr string")]
+    #[test_case("network:sockaddr", Empty, Some("<NULL>"); "network:sockaddr empty")]
+    // mdns:dnshdr
+    #[test_case("mdns:dnshdr", Bytes(&[0, 0, 129, 128, 0, 1, 0, 1, 0, 0, 0, 0]), Some("Query ID: 0x0, Flags: 0x8180 Opcode: QUERY, \n    Query Type: 1,\n    Authoritative Answer Flag: 0, \n    Truncation Flag: 0, \n    Recursion Desired: 1, \n    Recursion Available: 1, \n    Response Code: No Error, Question Count: 1, Answer Record Count: 1, Authority Record Count: 0, Additional Record Count: 0"); "mdns:dnshdr bytes")]
+    #[test_case("mdns:dnshdr", I64(2), Some("Unexpected value type: expected bytes"); "mdns:dnshdr i64")]
+    #[test_case("mdns:dnshdr", Str("abc"), Some("Unexpected value type: expected bytes"); "mdns:dnshdr string")]
+    #[test_case("mdns:dnshdr", Empty, Some("Failed to parse DNS header details"); "mdns:dnshdr empty")]
+    // mdnsresponder:domain_name
+    #[test_case("mdnsresponder:domain_name", Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), Some(".gateway.icloud.com"); "mdnsresponder:domain_name bytes")]
+    #[test_case("mdnsresponder:domain_name", I64(2), Some("Unexpected value type: expected bytes"); "mdnsresponder:domain_name i64")]
+    #[test_case("mdnsresponder:domain_name", Str("abc"), Some("Unexpected value type: expected bytes"); "mdnsresponder:domain_name string")]
+    #[test_case("mdnsresponder:domain_name", Empty, Some("Cannot extract string. Empty input."); "mdnsresponder:domain_name empty")]
+    // mdnsresponder:mac_addr
+    #[test_case("mdnsresponder:mac_addr", Bytes(&[0, 0, 0, 0, 0, 0]), Some("00:00:00:00:00:00"); "mdnsresponder:mac_addr bytes")]
+    #[test_case("mdnsresponder:mac_addr", I64(2), Some("Unexpected value type: expected bytes"); "mdnsresponder:mac_addr i64")]
+    #[test_case("mdnsresponder:mac_addr", Str("abc"), Some("Unexpected value type: expected bytes"); "mdnsresponder:mac_addr string")]
+    #[test_case("mdnsresponder:mac_addr", Empty, Some(""); "mdnsresponder:mac_addr empty")]
+    // mdnsresponder:ip_addr
+    #[test_case("mdnsresponder:ip_addr", Bytes(&[4, 0, 0, 0, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Some("127.0.0.1"); "mdnsresponder:ip_addr bytes")]
+    #[test_case("mdnsresponder:ip_addr", I64(2), Some("Unexpected value type: expected bytes"); "mdnsresponder:ip_addr i64")]
+    #[test_case("mdnsresponder:ip_addr", Str("abc"), Some("Unexpected value type: expected bytes"); "mdnsresponder:ip_addr string")]
+    #[test_case("mdnsresponder:ip_addr", Empty, Some("Failed to parse DNS ip address data"); "mdnsresponder:ip_addr empty")]
+    // mdns:rd.svcb
+    #[test_case("mdns:rd.svcb", Bytes(&[0, 1, 0, 128, 0, 0, 35, 104, 116, 116, 112, 115, 58, 47, 47, 100, 111, 104, 46, 100, 110, 115, 46, 97, 112, 112, 108, 101, 46, 99, 111, 109, 47, 100, 110, 115, 45, 113, 117, 101, 114, 121]), Some("https://doh.dns.apple.com/dns-query"); "mdns:rd.svcb bytes")]
+    #[test_case("mdns:rd.svcb", I64(2), Some("Unexpected value type: expected bytes"); "mdns:rd.svcb i64")]
+    #[test_case("mdns:rd.svcb", Str("abc"), Some("Unexpected value type: expected bytes"); "mdns:rd.svcb string")]
+    #[test_case("mdns:rd.svcb", Empty, Some("Failed to parse DNS Service Binding data"); "mdns:rd.svcb empty")]
+    fn test_decode_annotation(
+        annotation: &str,
+        value: RawItemValue<'static>,
+        expected: Option<&str>,
+    ) {
+        let item_type = match value {
+            I64(_) | U64(_) => RawItemKind::Number,
+            Bytes(_) => RawItemKind::Arbitrary,
+            Str(_) => RawItemKind::String,
+            _ => RawItemKind::Object,
+        };
+        let item = RawFirehoseItem {
+            item_type,
+            item_size: 0,
+            value,
+        };
+        assert_eq!(decoded(annotation, &item).as_deref(), expected);
+    }
+
+    /// A `BaseRaw` item (a masked hash) is shown as base64, before any decoder.
+    #[test_case("private, mask.hash", RawItemKind::BaseRaw, Bytes(&[1, 2, 3]), "AQID"; "base raw")]
+    #[test_case("private, mask.hash, mdnsresponder:domain_name", RawItemKind::BaseRaw, Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), "B2dhdGV3YXkGaWNsb3VkA2NvbQA="; "base raw with decoder")]
+    #[test_case("private, mask.hash, mdnsresponder:domain_name", RawItemKind::Arbitrary, Bytes(&[7, 103, 97, 116, 101, 119, 97, 121, 6, 105, 99, 108, 111, 117, 100, 3, 99, 111, 109, 0]), ".gateway.icloud.com"; "arbitrary with decoder")]
+    #[test_case("private, mask.hash", RawItemKind::BaseRaw, Empty, ""; "base raw empty")]
+    fn test_format_masked_hash(
+        annotation: &str,
+        item_type: RawItemKind,
+        value: RawItemValue<'static>,
+        expected: &str,
+    ) {
+        let item = RawFirehoseItem {
+            item_type,
+            item_size: 0,
+            value,
+        };
+        let format_string = format!("%{{{annotation}}}s");
+        assert_eq!(format_message(Some(&format_string), &[item]), expected);
     }
 }

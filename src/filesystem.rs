@@ -113,7 +113,7 @@ impl From<&Path> for LogFileType {
 /// `UUIDText`/DSC files are indexed by their actual on-disk paths at
 /// construction (any filename casing works, including on case-sensitive
 /// filesystems); recreate the provider to pick up files added later.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct LogarchiveProvider {
     base: PathBuf,
     uuidtext_index: HashMap<Uuid, PathBuf>,
@@ -157,7 +157,7 @@ impl crate::traits::FileProvider for LogarchiveProvider {
 /// `UUIDText`/DSC files are indexed by their actual on-disk paths at
 /// construction (any filename casing works, including on case-sensitive
 /// filesystems); recreate the provider to pick up files added later.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct LiveSystemProvider {
     diagnostics_root: PathBuf,
     uuidtext_index: HashMap<Uuid, PathBuf>,
@@ -217,7 +217,7 @@ impl crate::traits::FileProvider for LiveSystemProvider {
 /// Proof that parsing requires no filesystem: fill the maps from any source
 /// (an evidence container, a network stream, a zip archive, …) and hand the
 /// provider to `crate::logarchive::visit_provider`.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default)]
 pub struct InMemoryProvider {
     /// Tracev3 buffers as `(source path label, bytes)`, in processing order.
     pub tracev3: Vec<(String, Vec<u8>)>,

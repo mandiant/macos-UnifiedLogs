@@ -147,7 +147,7 @@ fn value_to_pydict(py: Python<'_>, value: &serde_json::Value) -> PyResult<Py<PyD
 /// which cannot occur for values produced by the library.
 fn timestamp_to_py<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound<'py, PyAny>> {
     match value {
-        serde_json::Value::String(ts) => match chrono::DateTime::parse_from_rfc3339(ts) {
+        serde_json::Value::String(ts) => match ts.parse::<jiff::Timestamp>() {
             Ok(dt) => Ok(dt.into_pyobject(py)?.into_any()),
             Err(_) => Ok(ts.clone().into_pyobject(py)?.into_any()),
         },
@@ -287,10 +287,10 @@ fn visit_source(
 ) -> Result<(), std::io::Error> {
     let mut batch: Vec<serde_json::Value> = Vec::with_capacity(batch_size);
 
-    let on_entry = |entry: LogEntry<'_, '_>| {
+    let on_entry = |entry: &LogEntry<'_, '_>| {
         // Serialize the zero-copy entry in pure Rust, no GIL. A failed
         // serialization skips the entry with a warning.
-        match entry_to_value(&entry) {
+        match entry_to_value(entry) {
             Ok(value) => batch.push(value),
             Err(err) => warn!("Failed to serialize log entry: {err}"),
         }
@@ -733,8 +733,6 @@ mod tests {
 
     #[test]
     fn timestamp_becomes_timezone_aware_datetime() {
-        use chrono::{Datelike, TimeZone};
-
         let value: serde_json::Value = serde_json::json!({
             "pid": 1u64,
             "timestamp": "2024-05-01T12:00:00.123456789Z",
@@ -745,12 +743,10 @@ mod tests {
 
             // A timezone-aware datetime in UTC, not a plain string
             let ts = dict.get_item("timestamp").unwrap().unwrap();
-            let dt = ts
-                .extract::<chrono::DateTime<chrono::FixedOffset>>()
-                .unwrap();
+            let dt = ts.extract::<jiff::Zoned>().unwrap();
             assert_eq!(dt.year(), 2024);
             assert_eq!(dt.month(), 5);
-            assert_eq!(chrono::Utc.from_utc_datetime(&dt.naive_utc()), dt);
+            assert_eq!(dt.offset(), jiff::tz::Offset::UTC);
 
             // Other fields still convert normally
             let pid = dict.get_item("pid").unwrap().unwrap();

@@ -1,0 +1,8 @@
+kind: Changed
+body: |
+  `RawUUIDText` and `RawSharedCacheStrings` have private fields (cached lookups), so they can no
+  longer be built with a struct literal outside the crate: build them with `parse`.
+  `LogEntry` no longer implements `Clone`. Its fields stay public, so it can still be built
+  directly (in tests, for instance), with empty caches: `resolved_message: RefCell::new(None)` and
+  `format_string_error_text: OnceCell::new()`.
+time: 2026-12-04T00:00:13.000000000Z

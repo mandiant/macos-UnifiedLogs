@@ -1,0 +1,6 @@
+kind: Fixed
+body: |
+  `%{darwin.mode}d` values are formatted from the file mode bits, as Apple's `log` does:
+  `0o700` gives `-rwx------` (was `-r--r-----`), a directory `drwxr-xr-x`, with the setuid,
+  setgid and sticky bits shown as `ls -l` does.
+time: 2026-12-04T00:00:00.000000000Z

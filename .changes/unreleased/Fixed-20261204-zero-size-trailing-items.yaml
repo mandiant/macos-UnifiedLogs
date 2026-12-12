@@ -1,0 +1,5 @@
+kind: Fixed
+body: |
+  A zero-size string argument at the end of a message (a NULL `%s`) is shown as `(null)`, like
+  the same argument anywhere else in the message; it was shown as an empty string before.
+time: 2026-12-04T00:00:05.000000000Z

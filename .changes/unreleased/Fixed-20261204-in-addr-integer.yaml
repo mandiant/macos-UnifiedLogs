@@ -1,0 +1,5 @@
+kind: Fixed
+body: |
+  `%{network:in_addr}d` values, logged as an `in_addr_t` integer, are decoded as IPv4 addresses
+  (`16777343` gives `127.0.0.1`); only the byte form was decoded before.
+time: 2026-12-04T00:00:04.000000000Z

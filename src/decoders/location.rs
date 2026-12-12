@@ -7,7 +7,6 @@
 
 use super::DecoderError;
 use super::bool::bool_from_int;
-use crate::helpers::decode_standard;
 use nom::{
     IResult, Parser,
     bytes::complete::take,
@@ -64,16 +63,16 @@ pub enum ClientAuthorizationStatus {
 
 /// Convert Core Location Client Autherization Status code to string
 pub(crate) fn client_authorization_status(
-    status: &str,
-) -> Result<ClientAuthorizationStatus, DecoderError<'_>> {
+    status: i64,
+) -> Result<ClientAuthorizationStatus, DecoderError<'static>> {
     match status {
-        "0" => Ok(ClientAuthorizationStatus::NotDetermined),
-        "1" => Ok(ClientAuthorizationStatus::Restricted),
-        "2" => Ok(ClientAuthorizationStatus::Denied),
-        "3" => Ok(ClientAuthorizationStatus::AuthorizedAlways),
-        "4" => Ok(ClientAuthorizationStatus::AuthorizedWhenInUse),
+        0 => Ok(ClientAuthorizationStatus::NotDetermined),
+        1 => Ok(ClientAuthorizationStatus::Restricted),
+        2 => Ok(ClientAuthorizationStatus::Denied),
+        3 => Ok(ClientAuthorizationStatus::AuthorizedAlways),
+        4 => Ok(ClientAuthorizationStatus::AuthorizedWhenInUse),
         _ => Err(DecoderError::Parse {
-            input: status.as_bytes(),
+            input: &[],
             parser_name: "client authorization status",
             message: "Unknown Core Location client authorization status",
         }),
@@ -94,15 +93,15 @@ pub enum DaemonStatusType {
 }
 
 /// Convert Core Location Daemon Status type to string
-pub(crate) fn daemon_status_type(status: &str) -> Result<DaemonStatusType, DecoderError<'_>> {
+pub(crate) fn daemon_status_type(status: i64) -> Result<DaemonStatusType, DecoderError<'static>> {
     // Found in dyldcache liblog
     match status {
-        "0" => Ok(DaemonStatusType::ReachabilityUnavailable),
-        "1" => Ok(DaemonStatusType::ReachabilitySmall),
-        "2" => Ok(DaemonStatusType::ReachabilityLarge),
-        "56" => Ok(DaemonStatusType::ReachabilityUnachievable),
+        0 => Ok(DaemonStatusType::ReachabilityUnavailable),
+        1 => Ok(DaemonStatusType::ReachabilitySmall),
+        2 => Ok(DaemonStatusType::ReachabilityLarge),
+        56 => Ok(DaemonStatusType::ReachabilityUnachievable),
         _ => Err(DecoderError::Parse {
-            input: status.as_bytes(),
+            input: &[],
             parser_name: "daemon status type",
             message: "Unknown Core Location daemon status type",
         }),
@@ -145,27 +144,27 @@ pub enum SubharvesterIdentifier {
 
 /// Convert Core Location Subhaverester id to string
 pub(crate) fn subharvester_identifier(
-    status: &str,
-) -> Result<SubharvesterIdentifier, DecoderError<'_>> {
+    status: i64,
+) -> Result<SubharvesterIdentifier, DecoderError<'static>> {
     // Found in dyldcache liblog
     match status {
-        "0" => Ok(SubharvesterIdentifier::CellLegacy),
-        "1" => Ok(SubharvesterIdentifier::Cell),
-        "2" => Ok(SubharvesterIdentifier::Wifi),
-        "3" => Ok(SubharvesterIdentifier::Tracks),
-        "4" => Ok(SubharvesterIdentifier::Realtime),
-        "5" => Ok(SubharvesterIdentifier::App),
-        "6" => Ok(SubharvesterIdentifier::Pass),
-        "7" => Ok(SubharvesterIdentifier::Indoor),
-        "8" => Ok(SubharvesterIdentifier::Pressure),
-        "9" => Ok(SubharvesterIdentifier::Poi),
-        "10" => Ok(SubharvesterIdentifier::Trace),
-        "11" => Ok(SubharvesterIdentifier::Avenger),
-        "12" => Ok(SubharvesterIdentifier::Altimeter),
-        "13" => Ok(SubharvesterIdentifier::Ionosphere),
-        "14" => Ok(SubharvesterIdentifier::Unknown),
+        0 => Ok(SubharvesterIdentifier::CellLegacy),
+        1 => Ok(SubharvesterIdentifier::Cell),
+        2 => Ok(SubharvesterIdentifier::Wifi),
+        3 => Ok(SubharvesterIdentifier::Tracks),
+        4 => Ok(SubharvesterIdentifier::Realtime),
+        5 => Ok(SubharvesterIdentifier::App),
+        6 => Ok(SubharvesterIdentifier::Pass),
+        7 => Ok(SubharvesterIdentifier::Indoor),
+        8 => Ok(SubharvesterIdentifier::Pressure),
+        9 => Ok(SubharvesterIdentifier::Poi),
+        10 => Ok(SubharvesterIdentifier::Trace),
+        11 => Ok(SubharvesterIdentifier::Avenger),
+        12 => Ok(SubharvesterIdentifier::Altimeter),
+        13 => Ok(SubharvesterIdentifier::Ionosphere),
+        14 => Ok(SubharvesterIdentifier::Unknown),
         _ => Err(DecoderError::Parse {
-            input: status.as_bytes(),
+            input: &[],
             parser_name: "subharvester identifier",
             message: "Unknown Core Location subhaverster identifier type",
         }),
@@ -173,15 +172,9 @@ pub(crate) fn subharvester_identifier(
 }
 
 /// Convert Core Location SQLITE code to string
-pub(crate) fn sqlite_location(input: &str) -> Result<SqliteError, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "sqlite location",
-        message: "Failed to base64 decode sqlite details",
-    })?;
-
-    let (_, result) = get_sqlite_data(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn sqlite_location(input: &[u8]) -> Result<SqliteError, DecoderError<'_>> {
+    let (_, result) = get_sqlite_data(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "sqlite location",
         message: "Failed to get sqlite error",
     })?;
@@ -307,16 +300,10 @@ fn get_sqlite_data(input: &[u8]) -> IResult<&[u8], SqliteError> {
 
 /// Parse the manager tracker state data
 pub(crate) fn client_manager_state_tracker_state(
-    input: &str,
+    input: &[u8],
 ) -> Result<LocationStateTrackerData, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "client manager state tracker state",
-        message: "Failed to base64 decode client manager tracker state",
-    })?;
-
-    let (_, result) = get_state_tracker_data(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+    let (_, result) = get_state_tracker_data(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "client manager state tracker state",
         message: "Failed to get client tracker data",
     })?;
@@ -355,20 +342,13 @@ pub(crate) fn get_state_tracker_data(input: &[u8]) -> IResult<&[u8], LocationSta
 
 /// Parse location tracker state data
 pub(crate) fn location_manager_state_tracker_state(
-    input: &str,
+    input: &[u8],
 ) -> Result<LocationTrackerState, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+    let (_, result) = get_location_tracker_state(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "location manager state tracker state",
-        message: "Failed to base64 decode logon manager trackder data",
+        message: "Failed to get logon manager tracker data",
     })?;
-
-    let (_, result) =
-        get_location_tracker_state(&decoded_data).map_err(|_| DecoderError::Parse {
-            input: input.as_bytes(),
-            parser_name: "location manager state tracker state",
-            message: "Failed to get logon manager tracker data",
-        })?;
 
     Ok(result)
 }
@@ -568,36 +548,36 @@ impl Display for LocationTrackerState {
 }
 
 /// Parse location tracker state data
-pub(crate) fn io_message(data: &str) -> Result<&'static str, DecoderError<'_>> {
+pub(crate) fn io_message(data: i64) -> Result<&'static str, DecoderError<'static>> {
     // Found in dyldcache
     let message = match data {
-        "3758097008" => "CanSystemSleep",
-        "3758097024" => "SystemWillSleep",
-        "3758097040" => "SystemWillNotSleep",
-        "3758097184" => "SystemWillPowerOn",
-        "3758097168" => "SystemWillRestart",
-        "3758097152" => "SystemHasPoweredOn",
-        "3758097200" => "CopyClientID",
-        "3758097216" => "SystemCapabilityChange",
-        "3758097232" => "DeviceSignaledWakeup",
-        "3758096400" => "ServiceIsTerminated",
-        "3758096416" => "ServiceIsSuspended",
-        "3758096432" => "ServiceIsResumed",
-        "3758096640" => "ServiceIsRequestingClose",
-        "3758096641" => "ServiceIsAttemptingOpen",
-        "3758096656" => "ServiceWasClosed",
-        "3758096672" => "ServiceBusyStateChange",
-        "3758096680" => "ConsoleSecurityChange",
-        "3758096688" => "ServicePropertyChange",
-        "3758096896" => "CanDevicePowerOff",
-        "3758096912" => "DeviceWillPowerOff",
-        "3758096928" => "DeviceWillNotPowerOff",
-        "3758096944" => "DeviceHasPoweredOn",
-        "3758096976" => "SystemWillPowerOff",
-        "3758096981" => "SystemPagingOff",
+        3758097008 => "CanSystemSleep",
+        3758097024 => "SystemWillSleep",
+        3758097040 => "SystemWillNotSleep",
+        3758097184 => "SystemWillPowerOn",
+        3758097168 => "SystemWillRestart",
+        3758097152 => "SystemHasPoweredOn",
+        3758097200 => "CopyClientID",
+        3758097216 => "SystemCapabilityChange",
+        3758097232 => "DeviceSignaledWakeup",
+        3758096400 => "ServiceIsTerminated",
+        3758096416 => "ServiceIsSuspended",
+        3758096432 => "ServiceIsResumed",
+        3758096640 => "ServiceIsRequestingClose",
+        3758096641 => "ServiceIsAttemptingOpen",
+        3758096656 => "ServiceWasClosed",
+        3758096672 => "ServiceBusyStateChange",
+        3758096680 => "ConsoleSecurityChange",
+        3758096688 => "ServicePropertyChange",
+        3758096896 => "CanDevicePowerOff",
+        3758096912 => "DeviceWillPowerOff",
+        3758096928 => "DeviceWillNotPowerOff",
+        3758096944 => "DeviceHasPoweredOn",
+        3758096976 => "SystemWillPowerOff",
+        3758096981 => "SystemPagingOff",
         _ => {
             return Err(DecoderError::Parse {
-                input: data.as_bytes(),
+                input: &[],
                 parser_name: "io message",
                 message: "Unknown IO Message",
             });
@@ -753,18 +733,17 @@ pub(crate) fn get_daemon_status_tracker(input: &[u8]) -> nom::IResult<&[u8], Dae
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helpers::decode_standard;
 
     #[test]
     fn test_client_authorization_status() {
-        let test_data = "0";
+        let test_data = 0;
         let result = client_authorization_status(test_data).unwrap();
         assert_eq!(result, ClientAuthorizationStatus::NotDetermined)
     }
 
     #[test]
     fn test_daemon_status_type() {
-        let test_data = "2";
+        let test_data = 2;
         let result = daemon_status_type(test_data).unwrap();
 
         assert_eq!(result, DaemonStatusType::ReachabilityLarge)
@@ -772,7 +751,7 @@ mod tests {
 
     #[test]
     fn test_subharvester_identifier() {
-        let test_data = "2";
+        let test_data = 2;
         let result = subharvester_identifier(test_data).unwrap();
 
         assert_eq!(result, SubharvesterIdentifier::Wifi)
@@ -780,7 +759,7 @@ mod tests {
 
     #[test]
     fn test_sqlite() {
-        let test_data = "AAAAAA==";
+        let test_data: &[u8] = &[0x00, 0x00, 0x00, 0x00];
         let result = sqlite_location(test_data).unwrap();
 
         assert_eq!(result, SqliteError::SQLITE_OK)
@@ -788,17 +767,16 @@ mod tests {
 
     #[test]
     fn test_get_sqlite_data() {
-        let test_data = "AAAAAA==";
-        let decoded_data_result = decode_standard(test_data).unwrap();
+        let test_data: &[u8] = &[0x00, 0x00, 0x00, 0x00];
 
-        let (_, result) = get_sqlite_data(&decoded_data_result).unwrap();
+        let (_, result) = get_sqlite_data(test_data).unwrap();
 
         assert_eq!(result, SqliteError::SQLITE_OK)
     }
 
     #[test]
     fn test_client_manager_state_tracker_state() {
-        let test_data = "AQAAAAAAAAA=";
+        let test_data: &[u8] = &[0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
         let result = client_manager_state_tracker_state(test_data).unwrap();
 
         assert_eq!(
@@ -818,10 +796,9 @@ mod tests {
 
     #[test]
     fn test_get_state_tracker_data() {
-        let test_data = "AQAAAAAAAAA=";
-        let decoded_data_result = decode_standard(test_data).unwrap();
+        let test_data: &[u8] = &[0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-        let (_, result) = get_state_tracker_data(&decoded_data_result).unwrap();
+        let (_, result) = get_state_tracker_data(test_data).unwrap();
 
         assert_eq!(
             result.to_string(),
@@ -831,7 +808,14 @@ mod tests {
 
     #[test]
     fn test_location_manager_state_tracker_state() {
-        let test_data = "AAAAAAAA8L8AAAAAAABZQAAAAAAAAAAAAAAAAAAA8D8BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAQAAAAAAAAAA";
+        let test_data: &[u8] = &[
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x59, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0xf0, 0x3f, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00,
+        ];
         let result = location_manager_state_tracker_state(test_data).unwrap();
 
         assert_eq!(
@@ -842,10 +826,16 @@ mod tests {
 
     #[test]
     fn test_get_location_tracker_state() {
-        let test_data = "AAAAAAAA8L8AAAAAAABZQAAAAAAAAAAAAAAAAAAA8D8BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAQAAAAAAAAAA";
-        let decoded_data_result = decode_standard(test_data).unwrap();
+        let test_data: &[u8] = &[
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x59, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0xf0, 0x3f, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00,
+        ];
 
-        let (_, result) = get_location_tracker_state(&decoded_data_result).unwrap();
+        let (_, result) = get_location_tracker_state(test_data).unwrap();
 
         assert_eq!(
             result.to_string(),
@@ -855,7 +845,7 @@ mod tests {
 
     #[test]
     fn test_io_message() {
-        let test_data = "3758096981";
+        let test_data = 3758096981;
         let result = io_message(test_data).unwrap();
         assert_eq!(result, "SystemPagingOff")
     }

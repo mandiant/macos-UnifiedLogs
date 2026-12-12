@@ -9,8 +9,7 @@ use super::{
     DecoderError,
     network::{get_ip_four, get_ip_six},
 };
-use crate::helpers::{decode_standard, extract_string, extract_string_size};
-use byteorder::{BigEndian, WriteBytesExt};
+use crate::helpers::{extract_string, extract_string_size};
 use nom::{
     IResult, Parser,
     bytes::complete::take,
@@ -27,15 +26,9 @@ use std::{
 use tracing::error;
 
 /// Parse the DNS header
-pub(crate) fn parse_dns_header(data: &str) -> Result<DnsHeader, DecoderError<'_>> {
-    let decoded_data = decode_standard(data).map_err(|_| DecoderError::Parse {
-        input: data.as_bytes(),
-        parser_name: "dns header",
-        message: "Failed to base64 decode DNS header details",
-    })?;
-
-    let (_, message) = get_dns_header(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: data.as_bytes(),
+pub(crate) fn parse_dns_header(data: &[u8]) -> Result<DnsHeader, DecoderError<'_>> {
+    let (_, message) = get_dns_header(data).map_err(|_| DecoderError::Parse {
+        input: data,
         parser_name: "dns header",
         message: "Failed to parse DNS header details",
     })?;
@@ -200,15 +193,9 @@ impl Display for DnsDomainName {
 }
 
 /// Base64 decode the domain name. This is normally masked, but may be shown if private data is enabled
-pub(crate) fn get_domain_name(input: &str) -> Result<DnsDomainName, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "dns domain name",
-        message: "Failed to base64 decode DNS name details",
-    })?;
-
-    let (_, results) = extract_string(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn get_domain_name(input: &[u8]) -> Result<DnsDomainName, DecoderError<'_>> {
+    let (_, results) = extract_string(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "dns domain name",
         message: "Failed to extract domain name from logs",
     })?;
@@ -284,15 +271,9 @@ impl Display for DnsSvcbIpHints {
 }
 
 /// Parse DNS Service Binding record type
-pub(crate) fn get_service_binding(input: &str) -> Result<DnsSvcbRecord, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "dns service binding",
-        message: "Failed to base64 decode DNS svcb details",
-    })?;
-
-    let (_, result) = parse_svcb(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn get_service_binding(input: &[u8]) -> Result<DnsSvcbRecord, DecoderError<'_>> {
+    let (_, result) = parse_svcb(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "dns service binding",
         message: "Failed to parse DNS Service Binding data",
     })?;
@@ -379,15 +360,9 @@ impl Display for DnsMacAddr {
 }
 
 /// Get the MAC Address from the log data
-pub(crate) fn get_dns_mac_addr(input: &str) -> Result<DnsMacAddr, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "dns mac address",
-        message: "Failed to base64 decode DNS mac address details",
-    })?;
-
-    let (_, message_results) = parse_mac_addr(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn get_dns_mac_addr(input: &[u8]) -> Result<DnsMacAddr, DecoderError<'_>> {
+    let (_, message_results) = parse_mac_addr(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "dns mac address",
         message: "Failed to parse DNS mac address data",
     })?;
@@ -412,15 +387,9 @@ fn parse_mac_addr(input: &[u8]) -> nom::IResult<&[u8], String> {
 }
 
 /// Get IP Address info from log data
-pub(crate) fn dns_ip_addr(input: &str) -> Result<IpAddr, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "dns ip address",
-        message: "Failed to base64 decode DNS ip address details",
-    })?;
-
-    let (_, results) = parse_dns_ip_addr(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn dns_ip_addr(input: &[u8]) -> Result<IpAddr, DecoderError<'_>> {
+    let (_, results) = parse_dns_ip_addr(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "dns ip address",
         message: "Failed to parse DNS ip address data",
     })?;
@@ -453,9 +422,27 @@ pub enum DnsAddRmv {
     Rmv,
 }
 
-/// Translate DNS add/rmv log values
-pub(crate) fn dns_addrmv(data: &str) -> DnsAddRmv {
-    if data == "1" {
+impl DnsAddRmv {
+    /// The uppercase form, for `mdns:addrmv_upper`.
+    pub fn upper(&self) -> &'static str {
+        match self {
+            Self::Add => "ADD",
+            Self::Rmv => "RMV",
+        }
+    }
+}
+
+/// Translate DNS add/rmv log values: any non-zero value is an add.
+///
+/// mDNSResponder logs these values with `%{mdns:addrmv}d` and `%{mdns:addrmv_upper}d` on
+/// Apple platforms, and formats them as `value ? "add" : "rmv"` elsewhere:
+/// <https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2200.140.11/mDNSCore/mDNSDebug.h#L407-L423>
+///
+/// The value logged is often a `QC_result`, where any non-zero value is an add
+/// (`QC_add`, `QC_addnocache`, `QC_forceresponse`, `QC_suppressed`):
+/// <https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2200.140.11/mDNSCore/mDNSEmbeddedAPI.h#L1871-L1875>
+pub(crate) fn dns_addrmv(data: i64) -> DnsAddRmv {
+    if data != 0 {
         return DnsAddRmv::Add;
     }
     DnsAddRmv::Rmv
@@ -565,61 +552,61 @@ pub enum DnsRecordType {
 }
 
 /// Translate DNS records to string
-pub(crate) fn dns_records(data: &str) -> Result<DnsRecordType, DecoderError<'_>> {
+pub(crate) fn dns_records(data: i64) -> Result<DnsRecordType, DecoderError<'static>> {
     // Found at https://en.wikipedia.org/wiki/List_of_DNS_record_types
     Ok(match data {
-        "1" => DnsRecordType::A,
-        "2" => DnsRecordType::NS,
-        "5" => DnsRecordType::CNAME,
-        "6" => DnsRecordType::SOA,
-        "10" => DnsRecordType::NULL,
-        "12" => DnsRecordType::PTR,
-        "13" => DnsRecordType::HINFO,
-        "15" => DnsRecordType::MX,
-        "16" => DnsRecordType::TXT,
-        "17" => DnsRecordType::RP,
-        "18" => DnsRecordType::AFSDB,
-        "24" => DnsRecordType::SIG,
-        "25" => DnsRecordType::KEY,
-        "28" => DnsRecordType::AAAA,
-        "29" => DnsRecordType::LOC,
-        "33" => DnsRecordType::SRV,
-        "35" => DnsRecordType::NAPTR,
-        "36" => DnsRecordType::KX,
-        "37" => DnsRecordType::CERT,
-        "39" => DnsRecordType::DNAME,
-        "42" => DnsRecordType::APL,
-        "43" => DnsRecordType::DS,
-        "44" => DnsRecordType::SSHFP,
-        "45" => DnsRecordType::IPSECKEY,
-        "46" => DnsRecordType::RRSIG,
-        "47" => DnsRecordType::NSEC,
-        "48" => DnsRecordType::DNSKEY,
-        "49" => DnsRecordType::DHCID,
-        "50" => DnsRecordType::NSEC3,
-        "51" => DnsRecordType::NSEC3PARAM,
-        "52" => DnsRecordType::TLSA,
-        "53" => DnsRecordType::SMIMEA,
-        "55" => DnsRecordType::HIP,
-        "59" => DnsRecordType::CDS,
-        "60" => DnsRecordType::CDNSKEY,
-        "61" => DnsRecordType::OPENPGPKEY,
-        "62" => DnsRecordType::CSYNC,
-        "63" => DnsRecordType::ZONEMD,
-        "64" => DnsRecordType::SVCB,
-        "65" => DnsRecordType::HTTPS,
-        "108" => DnsRecordType::EUI48,
-        "109" => DnsRecordType::EUI64,
-        "249" => DnsRecordType::TKEY,
-        "250" => DnsRecordType::TSIG,
-        "255" => DnsRecordType::ANY,
-        "256" => DnsRecordType::URI,
-        "257" => DnsRecordType::CAA,
-        "32768" => DnsRecordType::TA,
-        "32769" => DnsRecordType::DLV,
+        1 => DnsRecordType::A,
+        2 => DnsRecordType::NS,
+        5 => DnsRecordType::CNAME,
+        6 => DnsRecordType::SOA,
+        10 => DnsRecordType::NULL,
+        12 => DnsRecordType::PTR,
+        13 => DnsRecordType::HINFO,
+        15 => DnsRecordType::MX,
+        16 => DnsRecordType::TXT,
+        17 => DnsRecordType::RP,
+        18 => DnsRecordType::AFSDB,
+        24 => DnsRecordType::SIG,
+        25 => DnsRecordType::KEY,
+        28 => DnsRecordType::AAAA,
+        29 => DnsRecordType::LOC,
+        33 => DnsRecordType::SRV,
+        35 => DnsRecordType::NAPTR,
+        36 => DnsRecordType::KX,
+        37 => DnsRecordType::CERT,
+        39 => DnsRecordType::DNAME,
+        42 => DnsRecordType::APL,
+        43 => DnsRecordType::DS,
+        44 => DnsRecordType::SSHFP,
+        45 => DnsRecordType::IPSECKEY,
+        46 => DnsRecordType::RRSIG,
+        47 => DnsRecordType::NSEC,
+        48 => DnsRecordType::DNSKEY,
+        49 => DnsRecordType::DHCID,
+        50 => DnsRecordType::NSEC3,
+        51 => DnsRecordType::NSEC3PARAM,
+        52 => DnsRecordType::TLSA,
+        53 => DnsRecordType::SMIMEA,
+        55 => DnsRecordType::HIP,
+        59 => DnsRecordType::CDS,
+        60 => DnsRecordType::CDNSKEY,
+        61 => DnsRecordType::OPENPGPKEY,
+        62 => DnsRecordType::CSYNC,
+        63 => DnsRecordType::ZONEMD,
+        64 => DnsRecordType::SVCB,
+        65 => DnsRecordType::HTTPS,
+        108 => DnsRecordType::EUI48,
+        109 => DnsRecordType::EUI64,
+        249 => DnsRecordType::TKEY,
+        250 => DnsRecordType::TSIG,
+        255 => DnsRecordType::ANY,
+        256 => DnsRecordType::URI,
+        257 => DnsRecordType::CAA,
+        32768 => DnsRecordType::TA,
+        32769 => DnsRecordType::DLV,
         _ => {
             return Err(DecoderError::Parse {
-                input: data.as_bytes(),
+                input: &[],
                 parser_name: "dns records",
                 message: "Unknown DNS Resource Record Type",
             });
@@ -642,16 +629,16 @@ pub enum DnsReason {
 }
 
 /// Translate DNS response/reason? to string
-pub(crate) fn dns_reason(data: &str) -> Result<DnsReason, DecoderError<'_>> {
+pub(crate) fn dns_reason(data: i64) -> Result<DnsReason, DecoderError<'static>> {
     let message = match data {
-        "1" => DnsReason::NoData,
-        "4" => DnsReason::QuerySuppressed,
-        "3" => DnsReason::NoDnsService,
-        "2" => DnsReason::Nxdomain,
-        "5" => DnsReason::ServerError,
+        1 => DnsReason::NoData,
+        4 => DnsReason::QuerySuppressed,
+        3 => DnsReason::NoDnsService,
+        2 => DnsReason::Nxdomain,
+        5 => DnsReason::ServerError,
         _ => {
             return Err(DecoderError::Parse {
-                input: data.as_bytes(),
+                input: &[],
                 parser_name: "dns reason",
                 message: "Unknown DNS Reason",
             });
@@ -672,15 +659,15 @@ pub enum DnsProtocol {
 }
 
 /// Translate the DNS protocol used
-pub(crate) fn dns_protocol(data: &str) -> Result<DnsProtocol, DecoderError<'_>> {
+pub(crate) fn dns_protocol(data: i64) -> Result<DnsProtocol, DecoderError<'static>> {
     let message = match data {
-        "1" => DnsProtocol::UDP,
-        "2" => DnsProtocol::TCP,
-        //"3" => "HTTP",??
-        "4" => DnsProtocol::HTTPS,
+        1 => DnsProtocol::UDP,
+        2 => DnsProtocol::TCP,
+        //3 => "HTTP",??
+        4 => DnsProtocol::HTTPS,
         _ => {
             return Err(DecoderError::Parse {
-                input: data.as_bytes(),
+                input: &[],
                 parser_name: "dns protocol",
                 message: "Unknown DNS Protocol",
             });
@@ -690,25 +677,9 @@ pub(crate) fn dns_protocol(data: &str) -> Result<DnsProtocol, DecoderError<'_>> 
 }
 
 /// Get just the DNS flags associated with the DNS header
-pub(crate) fn dns_idflags(input: &str) -> Result<DnsIdFlags, DecoderError<'_>> {
-    let flags = input.parse::<u32>().map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "dns id flags",
-        message: "Failed to convert ID Flags to int",
-    })?;
-
-    let mut bytes = [0u8; size_of::<u32>()];
-    bytes
-        .as_mut()
-        .write_u32::<BigEndian>(flags)
-        .map_err(|_| DecoderError::Parse {
-            input: input.as_bytes(),
-            parser_name: "dns id flags",
-            message: "Failed to convert ID Flags to bytes",
-        })?;
-
-    let (_, result) = parse_idflags(&bytes).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn dns_idflags(flags: u32) -> Result<DnsIdFlags, DecoderError<'static>> {
+    let (_, result) = parse_idflags(&flags.to_be_bytes()).map_err(|_| DecoderError::Parse {
+        input: &[],
         parser_name: "dns id flags",
         message: "Failed to get ID Flags",
     })?;
@@ -763,25 +734,9 @@ fn parse_idflags(input: &[u8]) -> nom::IResult<&[u8], DnsIdFlags> {
 }
 
 /// Get just the DNS count data associated with the DNS header
-pub(crate) fn dns_counts(input: &str) -> Result<DnsCounts, DecoderError<'_>> {
-    let flags = input.parse::<u64>().map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "dns counts",
-        message: "Failed to convert counts to int",
-    })?;
-
-    let mut bytes = [0u8; size_of::<u64>()];
-    bytes
-        .as_mut()
-        .write_u64::<BigEndian>(flags)
-        .map_err(|_| DecoderError::Parse {
-            input: input.as_bytes(),
-            parser_name: "dns counts",
-            message: "Failed to convert counts to bytes",
-        })?;
-
-    let (_, counts) = parse_counts(&bytes).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn dns_counts(counts: u64) -> Result<DnsCounts, DecoderError<'static>> {
+    let (_, counts) = parse_counts(&counts.to_be_bytes()).map_err(|_| DecoderError::Parse {
+        input: &[],
         parser_name: "dns counts",
         message: "Failed to get counts",
     })?;
@@ -832,8 +787,8 @@ pub enum DnsYesNo {
 }
 
 /// Translate DNS yes/no log values
-pub(crate) fn dns_yes_no(data: &str) -> DnsYesNo {
-    if data == "0" {
+pub(crate) fn dns_yes_no(data: i64) -> DnsYesNo {
+    if data == 0 {
         return DnsYesNo::No;
     }
     DnsYesNo::Yes
@@ -848,25 +803,25 @@ pub enum DnsAcceptable {
 }
 
 /// Translate DNS acceptable log values
-pub(crate) fn dns_acceptable(data: &str) -> DnsAcceptable {
-    if data == "0" {
+pub(crate) fn dns_acceptable(data: i64) -> DnsAcceptable {
+    if data == 0 {
         return DnsAcceptable::Unacceptable;
     }
     DnsAcceptable::Acceptable
 }
 
 /// Translate DNS getaddrinfo log values
-pub(crate) fn dns_getaddrinfo_opts(data: &str) -> Result<&'static str, DecoderError<'_>> {
+pub(crate) fn dns_getaddrinfo_opts(data: i64) -> Result<&'static str, DecoderError<'static>> {
     let message = match data {
-        "0" => "0x0 {}",
-        "4" => "0x4 {in-app-browser}",
-        "8" => "0x8 {use-failover}",
-        "12" => "0xC {in-app-browser, use-failover}",
-        "24" => "0x18 {use-failover, prohibit-encrypted-dns}",
-        "32" => "0x20 {use-cache-only}",
+        0 => "0x0 {}",
+        4 => "0x4 {in-app-browser}",
+        8 => "0x8 {use-failover}",
+        12 => "0xC {in-app-browser, use-failover}",
+        24 => "0x18 {use-failover, prohibit-encrypted-dns}",
+        32 => "0x20 {use-cache-only}",
         _ => {
             return Err(DecoderError::Parse {
-                input: data.as_bytes(),
+                input: &[],
                 parser_name: "dns getaddrinfo opts",
                 message: "Unknown DNS getaddrinfo options",
             });
@@ -878,11 +833,12 @@ pub(crate) fn dns_getaddrinfo_opts(data: &str) -> Result<&'static str, DecoderEr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helpers::decode_standard;
 
     #[test]
     fn test_parse_dns_header() {
-        let test_data = "uXMBAAABAAAAAAAA";
+        let test_data: &[u8] = &[
+            0xb9, 0x73, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
         let result = parse_dns_header(test_data).unwrap();
         assert_eq!(
             result.to_string(),
@@ -912,15 +868,24 @@ mod tests {
 
     #[test]
     fn test_get_domain_name() {
-        let test_data = "AzE0NAMxMDEDMTY4AzE5Mgdpbi1hZGRyBGFycGEA";
+        let test_data: &[u8] = &[
+            0x03, 0x31, 0x34, 0x34, 0x03, 0x31, 0x30, 0x31, 0x03, 0x31, 0x36, 0x38, 0x03, 0x31,
+            0x39, 0x32, 0x07, 0x69, 0x6e, 0x2d, 0x61, 0x64, 0x64, 0x72, 0x04, 0x61, 0x72, 0x70,
+            0x61, 0x00,
+        ];
         let result = get_domain_name(test_data).unwrap();
         assert_eq!(result.to_string(), ".144.101.168.192.in-addr.arpa");
     }
 
     #[test]
     fn test_get_service_binding() {
-        let test_data =
-            "AAEAAAEAAwJoMgAEAAhoEJRAaBCVQAAGACAmBkcAAAAAAAAAAABoEJRAJgZHAAAAAAAAAAAAaBCVQA==";
+        let test_data: &[u8] = &[
+            0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x03, 0x02, 0x68, 0x32, 0x00, 0x04, 0x00, 0x08,
+            0x68, 0x10, 0x94, 0x40, 0x68, 0x10, 0x95, 0x40, 0x00, 0x06, 0x00, 0x20, 0x26, 0x06,
+            0x47, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x68, 0x10, 0x94, 0x40,
+            0x26, 0x06, 0x47, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x68, 0x10,
+            0x95, 0x40,
+        ];
         let result = get_service_binding(test_data).unwrap();
         assert_eq!(
             result.to_string(),
@@ -930,11 +895,15 @@ mod tests {
 
     #[test]
     fn test_parse_svcb() {
-        let test_data =
-            "AAEAAAEAAwJoMgAEAAhoEJRAaBCVQAAGACAmBkcAAAAAAAAAAABoEJRAJgZHAAAAAAAAAAAAaBCVQA==";
-        let decoded_data_result = decode_standard(test_data).unwrap();
+        let test_data: &[u8] = &[
+            0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x03, 0x02, 0x68, 0x32, 0x00, 0x04, 0x00, 0x08,
+            0x68, 0x10, 0x94, 0x40, 0x68, 0x10, 0x95, 0x40, 0x00, 0x06, 0x00, 0x20, 0x26, 0x06,
+            0x47, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x68, 0x10, 0x94, 0x40,
+            0x26, 0x06, 0x47, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x68, 0x10,
+            0x95, 0x40,
+        ];
 
-        let (_, result) = parse_svcb(&decoded_data_result).unwrap();
+        let (_, result) = parse_svcb(test_data).unwrap();
         assert_eq!(
             result.to_string(),
             "rdata: 1 . alpn=h2, ipv4 hint:104.16.148.64,104.16.149.64, ipv6 hint:2606:4700::6810:9440,2606:4700::6810:9540"
@@ -985,7 +954,7 @@ mod tests {
 
     #[test]
     fn test_get_dns_mac_addr() {
-        let test_data = "AAAAAAAA";
+        let test_data: &[u8] = &[0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
         let result = get_dns_mac_addr(test_data).unwrap();
         assert_eq!(result.to_string(), "00:00:00:00:00:00");
@@ -1001,7 +970,10 @@ mod tests {
 
     #[test]
     fn test_dns_ip_addr() {
-        let test_data = "BAAAAMCoZZAAAAAAAAAAAAAAAAA=";
+        let test_data: &[u8] = &[
+            0x04, 0x00, 0x00, 0x00, 0xc0, 0xa8, 0x65, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
 
         let result = dns_ip_addr(test_data).unwrap();
         assert_eq!(result.to_string(), "192.168.101.144");
@@ -1019,15 +991,15 @@ mod tests {
 
     #[test]
     fn test_dns_addrmv() {
-        let test_data = "1";
-
-        let result = dns_addrmv(test_data);
-        assert_eq!(result, DnsAddRmv::Add);
+        assert_eq!(dns_addrmv(1), DnsAddRmv::Add);
+        assert_eq!(dns_addrmv(2), DnsAddRmv::Add);
+        assert_eq!(dns_addrmv(-1), DnsAddRmv::Add);
+        assert_eq!(dns_addrmv(0), DnsAddRmv::Rmv);
     }
 
     #[test]
     fn test_dns_records() {
-        let test_data = "65";
+        let test_data = 65;
 
         let result = dns_records(test_data).unwrap();
         assert_eq!(result, DnsRecordType::HTTPS);
@@ -1035,7 +1007,7 @@ mod tests {
 
     #[test]
     fn test_dns_reason() {
-        let test_data = "1";
+        let test_data = 1;
 
         let result = dns_reason(test_data).unwrap();
         assert_eq!(result, DnsReason::NoData);
@@ -1043,7 +1015,7 @@ mod tests {
 
     #[test]
     fn test_dns_protocol() {
-        let test_data = "1";
+        let test_data = 1;
 
         let result = dns_protocol(test_data).unwrap();
         assert_eq!(result, DnsProtocol::UDP);
@@ -1051,7 +1023,7 @@ mod tests {
 
     #[test]
     fn test_dns_idflags() {
-        let test_data = "2126119168";
+        let test_data = 2126119168;
 
         let result = dns_idflags(test_data).unwrap();
         assert_eq!(
@@ -1073,7 +1045,7 @@ mod tests {
 
     #[test]
     fn test_dns_counts() {
-        let test_data = "281474976710656";
+        let test_data = 281474976710656;
 
         let result = dns_counts(test_data).unwrap();
         let expected = DnsCounts {
@@ -1104,7 +1076,7 @@ mod tests {
 
     #[test]
     fn test_dns_yes_no() {
-        let test_data = "0";
+        let test_data = 0;
 
         let result = dns_yes_no(test_data);
         assert_eq!(result, DnsYesNo::No);
@@ -1112,7 +1084,7 @@ mod tests {
 
     #[test]
     fn test_dns_acceptable() {
-        let test_data = "0";
+        let test_data = 0;
 
         let result = dns_acceptable(test_data);
         assert_eq!(result, DnsAcceptable::Unacceptable);
@@ -1120,7 +1092,7 @@ mod tests {
 
     #[test]
     fn test_dns_getaddrinfo_opts() {
-        let test_data = "8";
+        let test_data = 8;
 
         let result = dns_getaddrinfo_opts(test_data).unwrap();
         assert_eq!(result, "0x8 {use-failover}");

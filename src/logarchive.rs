@@ -31,7 +31,7 @@ use uuid::Uuid;
 /// and timestamps are left unresolved.
 pub fn visit_logarchive<O: VisitOutcome>(
     path: &Path,
-    callback: impl for<'a, 'b> FnMut(LogEntry<'a, 'b>) -> O,
+    callback: impl for<'a, 'b> FnMut(&LogEntry<'a, 'b>) -> O,
 ) -> Result<(), std::io::Error> {
     let provider = LogarchiveProvider::new(path);
     visit_provider(&provider, callback)
@@ -42,7 +42,7 @@ pub fn visit_logarchive<O: VisitOutcome>(
 /// This reads tracev3/timesync data from `/private/var/db/diagnostics` and UUIDText/DSC
 /// support files from `/private/var/db/uuidtext`.
 pub fn visit_live_system<O: VisitOutcome>(
-    callback: impl for<'a, 'b> FnMut(LogEntry<'a, 'b>) -> O,
+    callback: impl for<'a, 'b> FnMut(&LogEntry<'a, 'b>) -> O,
 ) -> Result<(), std::io::Error> {
     let provider = LiveSystemProvider::new();
     visit_provider(&provider, callback)
@@ -56,7 +56,7 @@ pub fn visit_live_system<O: VisitOutcome>(
 /// entries reference them, keeping memory proportional to what the logs actually use.
 pub fn visit_provider<O: VisitOutcome>(
     provider: &impl FileProvider,
-    callback: impl for<'a, 'b> FnMut(LogEntry<'a, 'b>) -> O,
+    callback: impl for<'a, 'b> FnMut(&LogEntry<'a, 'b>) -> O,
 ) -> Result<(), std::io::Error> {
     visit_provider_with_options(provider, VisitOptions::default(), callback)
 }
@@ -66,7 +66,7 @@ pub fn visit_provider<O: VisitOutcome>(
 /// Maximum throughput at maximum memory — the pre-lazy-loading behavior.
 pub fn visit_provider_preloaded<O: VisitOutcome>(
     provider: &impl FileProvider,
-    callback: impl for<'a, 'b> FnMut(LogEntry<'a, 'b>) -> O,
+    callback: impl for<'a, 'b> FnMut(&LogEntry<'a, 'b>) -> O,
 ) -> Result<(), std::io::Error> {
     visit_provider_with_options(
         provider,
@@ -123,7 +123,7 @@ pub struct VisitOptions {
 pub fn visit_provider_with_options<O: VisitOutcome>(
     provider: &impl FileProvider,
     options: VisitOptions,
-    mut callback: impl for<'a, 'b> FnMut(LogEntry<'a, 'b>) -> O,
+    mut callback: impl for<'a, 'b> FnMut(&LogEntry<'a, 'b>) -> O,
 ) -> Result<(), std::io::Error> {
     // The oversize cache owns the enumeration of tracev3 files: the visit
     // pulls them through it so on-miss read-ahead and the visit stay in step.
@@ -198,7 +198,7 @@ pub fn visit_provider_with_options<O: VisitOutcome>(
 pub fn visit_logarchive_tracev3_file<O: VisitOutcome>(
     logarchive_path: &Path,
     tracev3_path: impl AsRef<Path>,
-    mut callback: impl for<'a, 'b> FnMut(LogEntry<'a, 'b>) -> O,
+    mut callback: impl for<'a, 'b> FnMut(&LogEntry<'a, 'b>) -> O,
 ) -> Result<(), std::io::Error> {
     visit_logarchive_tracev3_files(logarchive_path, &[tracev3_path], |_, entry| callback(entry))
 }
@@ -213,7 +213,7 @@ pub fn visit_logarchive_tracev3_file<O: VisitOutcome>(
 pub fn visit_logarchive_tracev3_files<P: AsRef<Path>, O: VisitOutcome>(
     logarchive_path: &Path,
     tracev3_paths: &[P],
-    mut callback: impl for<'a, 'b> FnMut(usize, LogEntry<'a, 'b>) -> O,
+    mut callback: impl for<'a, 'b> FnMut(usize, &LogEntry<'a, 'b>) -> O,
 ) -> Result<(), std::io::Error> {
     let provider = LogarchiveProvider::new(logarchive_path);
     let timesync_data = load_timesync_data(&provider)?;
@@ -310,7 +310,7 @@ mod tests {
         let mut first: Option<serde_json::Value> = None;
         let mut count = 0_usize;
         visit_logarchive_tracev3_file(&base, "Persist/0000000000000001.tracev3", |entry| {
-            first = Some(serde_json::to_value(&entry).unwrap());
+            first = Some(serde_json::to_value(entry).unwrap());
             count += 1;
             ControlFlow::Break(())
         })

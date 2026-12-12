@@ -6,7 +6,7 @@
 // See the License for the specific language governing permissions and limitations under the License.
 
 use super::DecoderError;
-use crate::helpers::{decode_standard, non_empty_cstring};
+use crate::helpers::non_empty_cstring;
 use nom::{
     Parser,
     bytes::complete::take,
@@ -153,73 +153,73 @@ pub enum OdError {
 }
 
 /// Convert Open Directory error codes to message
-pub(crate) fn errors(oderror: &str) -> OdError {
+pub(crate) fn errors(oderror: i64) -> OdError {
     // Found at https://developer.apple.com/documentation/opendirectory/odframeworkerrors?changes=__2&language=objc
     match oderror {
-        "5301" => OdError::CredentialsAccountDisabled,
-        "5302" => OdError::CredentialsAccountExpired,
-        "5303" => OdError::CredentialsAccountInactive,
-        "5300" => OdError::CredentialsAccountNotFound,
-        "5000" => OdError::CredentialsInvalid,
-        "5001" => OdError::CredentialsInvalidComputer,
-        "5500" => OdError::CredentialsInvalidLogonHours,
-        "5100" => OdError::CredentialsMethodNotSupported,
-        "5101" => OdError::CredentialsNotAuthorized,
-        "5103" => OdError::CredentialsOperationFailed,
-        "5102" => OdError::CredentialsParameterError,
-        "5401" => OdError::CredentialsPasswordChangeRequired,
-        "5407" => OdError::CredentialsPasswordChangeTooSoon,
-        "5400" => OdError::CredentialsPasswordExpired,
-        "5406" => OdError::CredentialsPasswordNeedsDigit,
-        "5405" => OdError::CredentialsPasswordNeedsLetter,
-        "5402" => OdError::CredentialsPasswordQualityFailed,
-        "5403" => OdError::CredentialsPasswordTooShort,
-        "5404" => OdError::CredentialsPasswordTooLong,
-        "5408" => OdError::CredentialsPasswordUnrecoverable,
-        "5205" => OdError::CredentialsServerCommunicationError,
-        "5202" => OdError::CredentialsServerError,
-        "5201" => OdError::CredentialsServerNotFound,
-        "5203" => OdError::CredentialsServerTimeout,
-        "5200" => OdError::CredentialsServerUnreachable,
-        "10002" => OdError::DaemonError,
-        "2100" => OdError::NodeConnectionFailed,
-        "2002" => OdError::NodeDisabled,
-        "2200" => OdError::NodeUnknownHost,
-        "2000" => OdError::NodeUnknownName,
-        "2001" => OdError::NodeUnknownType,
-        "10001" => OdError::PluginError,
-        "10000" => OdError::PluginOperationNotSupported,
-        "10003" => OdError::PluginOperationTimeout,
-        "6001" => OdError::PolicyOutOfRange,
-        "6000" => OdError::PolicyUnsupported,
-        "3100" => OdError::QueryInvalidMatchType,
-        "3000" => OdError::QuerySynchronize,
-        "3102" => OdError::QueryTimeout,
-        "3101" => OdError::QueryUnsupportedMatchType,
-        "4102" => OdError::RecordAlreadyExists,
-        "4201" => OdError::RecordAttributeNotFound,
-        "4200" => OdError::RecordAttributeUnknownType,
-        "4203" => OdError::RecordAttributeValueNotFound,
-        "4202" => OdError::RecordAttributeValueSchemaError,
-        "4101" => OdError::RecordInvalidType,
-        "4104" => OdError::RecordNoLongerExists,
-        "4100" => OdError::RecordParameterError,
-        "4001" => OdError::RecordPermissionError,
-        "4000" => OdError::RecordReadOnlyNode,
-        "4103" => OdError::RecordTypeDisabled,
-        "1002" => OdError::SessionDaemonNotRunning,
-        "1003" => OdError::SessionDaemonRefused,
-        "1000" => OdError::SessionLocalOnlyDaemonInUse,
-        "1001" => OdError::SessionNormalDaemonInUse,
-        "1100" => OdError::SessionProxyCommunicationError,
-        "1102" => OdError::SessionProxyIPUnreachable,
-        "1103" => OdError::SessionProxyUnknownHost,
-        "1101" => OdError::SessionProxyVersionMismatch,
-        "0" => OdError::Success,
-        "5305" => OdError::CredentialsAccountLocked,
-        "5304" => OdError::CredentialsAccountTemporarilyLocked,
-        "5204" => OdError::CredentialsContactPrimary,
-        "2" => OdError::NotFound,
+        5301 => OdError::CredentialsAccountDisabled,
+        5302 => OdError::CredentialsAccountExpired,
+        5303 => OdError::CredentialsAccountInactive,
+        5300 => OdError::CredentialsAccountNotFound,
+        5000 => OdError::CredentialsInvalid,
+        5001 => OdError::CredentialsInvalidComputer,
+        5500 => OdError::CredentialsInvalidLogonHours,
+        5100 => OdError::CredentialsMethodNotSupported,
+        5101 => OdError::CredentialsNotAuthorized,
+        5103 => OdError::CredentialsOperationFailed,
+        5102 => OdError::CredentialsParameterError,
+        5401 => OdError::CredentialsPasswordChangeRequired,
+        5407 => OdError::CredentialsPasswordChangeTooSoon,
+        5400 => OdError::CredentialsPasswordExpired,
+        5406 => OdError::CredentialsPasswordNeedsDigit,
+        5405 => OdError::CredentialsPasswordNeedsLetter,
+        5402 => OdError::CredentialsPasswordQualityFailed,
+        5403 => OdError::CredentialsPasswordTooShort,
+        5404 => OdError::CredentialsPasswordTooLong,
+        5408 => OdError::CredentialsPasswordUnrecoverable,
+        5205 => OdError::CredentialsServerCommunicationError,
+        5202 => OdError::CredentialsServerError,
+        5201 => OdError::CredentialsServerNotFound,
+        5203 => OdError::CredentialsServerTimeout,
+        5200 => OdError::CredentialsServerUnreachable,
+        10002 => OdError::DaemonError,
+        2100 => OdError::NodeConnectionFailed,
+        2002 => OdError::NodeDisabled,
+        2200 => OdError::NodeUnknownHost,
+        2000 => OdError::NodeUnknownName,
+        2001 => OdError::NodeUnknownType,
+        10001 => OdError::PluginError,
+        10000 => OdError::PluginOperationNotSupported,
+        10003 => OdError::PluginOperationTimeout,
+        6001 => OdError::PolicyOutOfRange,
+        6000 => OdError::PolicyUnsupported,
+        3100 => OdError::QueryInvalidMatchType,
+        3000 => OdError::QuerySynchronize,
+        3102 => OdError::QueryTimeout,
+        3101 => OdError::QueryUnsupportedMatchType,
+        4102 => OdError::RecordAlreadyExists,
+        4201 => OdError::RecordAttributeNotFound,
+        4200 => OdError::RecordAttributeUnknownType,
+        4203 => OdError::RecordAttributeValueNotFound,
+        4202 => OdError::RecordAttributeValueSchemaError,
+        4101 => OdError::RecordInvalidType,
+        4104 => OdError::RecordNoLongerExists,
+        4100 => OdError::RecordParameterError,
+        4001 => OdError::RecordPermissionError,
+        4000 => OdError::RecordReadOnlyNode,
+        4103 => OdError::RecordTypeDisabled,
+        1002 => OdError::SessionDaemonNotRunning,
+        1003 => OdError::SessionDaemonRefused,
+        1000 => OdError::SessionLocalOnlyDaemonInUse,
+        1001 => OdError::SessionNormalDaemonInUse,
+        1100 => OdError::SessionProxyCommunicationError,
+        1102 => OdError::SessionProxyIPUnreachable,
+        1103 => OdError::SessionProxyUnknownHost,
+        1101 => OdError::SessionProxyVersionMismatch,
+        0 => OdError::Success,
+        5305 => OdError::CredentialsAccountLocked,
+        5304 => OdError::CredentialsAccountTemporarilyLocked,
+        5204 => OdError::CredentialsContactPrimary,
+        2 => OdError::NotFound,
         _ => {
             warn!("Unknown open directory error code: {oderror}",);
             OdError::Unknown(oderror.to_string())
@@ -257,37 +257,31 @@ pub enum MemberIdType {
 }
 
 /// Convert Open Directory member ids to string
-pub(crate) fn member_id_type(member_string: &str) -> MemberIdType {
+pub(crate) fn member_id_type(member_id: i64) -> MemberIdType {
     // Found at /Library/Developer/CommandLineTools/SDKs/MacOSX12.3.sdk/usr/include/membership.h
-    match member_string {
-        "0" => MemberIdType::UID,
-        "1" => MemberIdType::GID,
-        "3" => MemberIdType::SID,
-        "4" => MemberIdType::USERNAME,
-        "5" => MemberIdType::GROUPNAME,
-        "6" => MemberIdType::UUID,
-        "7" => MemberIdType::GROUP_NFS,
-        "8" => MemberIdType::USER_NFS,
-        "10" => MemberIdType::GSS_EXPORT_NAME,
-        "11" => MemberIdType::X509_DN,
-        "12" => MemberIdType::KERBEROS,
+    match member_id {
+        0 => MemberIdType::UID,
+        1 => MemberIdType::GID,
+        3 => MemberIdType::SID,
+        4 => MemberIdType::USERNAME,
+        5 => MemberIdType::GROUPNAME,
+        6 => MemberIdType::UUID,
+        7 => MemberIdType::GROUP_NFS,
+        8 => MemberIdType::USER_NFS,
+        10 => MemberIdType::GSS_EXPORT_NAME,
+        11 => MemberIdType::X509_DN,
+        12 => MemberIdType::KERBEROS,
         _ => {
-            warn!("Unknown open directory member id type: {member_string}",);
-            MemberIdType::UNKNOWN(member_string.to_string())
+            warn!("Unknown open directory member id type: {member_id}",);
+            MemberIdType::UNKNOWN(member_id.to_string())
         }
     }
 }
 
 /// Convert Open Directory member details to string
-pub(crate) fn member_details(input: &str) -> Result<MemberDetails, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "member details",
-        message: "Failed to base64 decode open directory member details data",
-    })?;
-
-    let (_, result) = get_member_data(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn member_details(input: &[u8]) -> Result<MemberDetails, DecoderError<'_>> {
+    let (_, result) = get_member_data(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "member details",
         message: "Failed to get open directory member details",
     })?;
@@ -296,15 +290,9 @@ pub(crate) fn member_details(input: &str) -> Result<MemberDetails, DecoderError<
 }
 
 /// Parse SID log data to SID string
-pub(crate) fn sid_details(input: &str) -> Result<SidDetails, DecoderError<'_>> {
-    let decoded_data = decode_standard(input).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
-        parser_name: "sid details",
-        message: "Failed to base64 decode open directory SID details data",
-    })?;
-
-    let (_, result) = get_sid_data(&decoded_data).map_err(|_| DecoderError::Parse {
-        input: input.as_bytes(),
+pub(crate) fn sid_details(input: &[u8]) -> Result<SidDetails, DecoderError<'_>> {
+    let (_, result) = get_sid_data(input).map_err(|_| DecoderError::Parse {
+        input,
         parser_name: "sid details",
         message: "Failed to get open directory sid details",
     })?;
@@ -444,40 +432,47 @@ fn get_sid_data(input: &[u8]) -> nom::IResult<&[u8], SidDetails> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helpers::decode_standard;
 
     #[test]
     fn test_errors() {
-        let mut test_data = "1101";
+        let mut test_data = 1101;
         let mut result = errors(test_data);
         assert_eq!(result, OdError::SessionProxyVersionMismatch);
 
-        test_data = "10000";
+        test_data = 10000;
         result = errors(test_data);
         assert_eq!(result, OdError::PluginOperationNotSupported);
     }
 
     #[test]
     fn test_member_id_type() {
-        let mut test_data = "8";
+        let mut test_data = 8;
         let mut result = member_id_type(test_data);
         assert_eq!(result, MemberIdType::USER_NFS);
 
-        test_data = "1";
+        test_data = 1;
         result = member_id_type(test_data);
         assert_eq!(result, MemberIdType::GID);
     }
 
     #[test]
     fn test_member_details_user() {
-        let test_data = "I/7///8vTG9jYWwvRGVmYXVsdAA=";
+        let test_data: &[u8] = &[
+            0x23, 0xfe, 0xff, 0xff, 0xff, 0x2f, 0x4c, 0x6f, 0x63, 0x61, 0x6c, 0x2f, 0x44, 0x65,
+            0x66, 0x61, 0x75, 0x6c, 0x74, 0x00,
+        ];
         let result = member_details(test_data).unwrap();
         assert_eq!(result.to_string(), "user: -2@/Local/Default");
     }
 
     #[test]
     fn test_member_details_group() {
-        let test_data = "RGNvbS5hcHBsZS5zaGFyZXBvaW50Lmdyb3VwLjEAL0xvY2FsL0RlZmF1bHQA";
+        let test_data: &[u8] = &[
+            0x44, 0x63, 0x6f, 0x6d, 0x2e, 0x61, 0x70, 0x70, 0x6c, 0x65, 0x2e, 0x73, 0x68, 0x61,
+            0x72, 0x65, 0x70, 0x6f, 0x69, 0x6e, 0x74, 0x2e, 0x67, 0x72, 0x6f, 0x75, 0x70, 0x2e,
+            0x31, 0x00, 0x2f, 0x4c, 0x6f, 0x63, 0x61, 0x6c, 0x2f, 0x44, 0x65, 0x66, 0x61, 0x75,
+            0x6c, 0x74, 0x00,
+        ];
         let result = member_details(test_data).unwrap();
         assert_eq!(
             result.to_string(),
@@ -487,10 +482,12 @@ mod tests {
 
     #[test]
     fn test_get_member_data() {
-        let test_data = "I/7///8vTG9jYWwvRGVmYXVsdAA=";
-        let decoded_data_result = decode_standard(test_data).unwrap();
+        let test_data: &[u8] = &[
+            0x23, 0xfe, 0xff, 0xff, 0xff, 0x2f, 0x4c, 0x6f, 0x63, 0x61, 0x6c, 0x2f, 0x44, 0x65,
+            0x66, 0x61, 0x75, 0x6c, 0x74, 0x00,
+        ];
 
-        let (_, result) = get_member_data(&decoded_data_result).unwrap();
+        let (_, result) = get_member_data(test_data).unwrap();
         assert_eq!(result.to_string(), "user: -2@/Local/Default");
     }
 
@@ -515,7 +512,10 @@ mod tests {
 
     #[test]
     fn test_sid_details() {
-        let test_data = "AQUAAAAAAAUVAAAAxbsdAg3Yp1FTmi50HAYAAA==";
+        let test_data: &[u8] = &[
+            0x01, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x15, 0x00, 0x00, 0x00, 0xc5, 0xbb,
+            0x1d, 0x02, 0x0d, 0xd8, 0xa7, 0x51, 0x53, 0x9a, 0x2e, 0x74, 0x1c, 0x06, 0x00, 0x00,
+        ];
         let result = sid_details(test_data).unwrap();
         assert_eq!(
             result.to_string(),
@@ -525,10 +525,12 @@ mod tests {
 
     #[test]
     fn test_get_sid_data() {
-        let test_data = "AQUAAAAAAAUVAAAAxbsdAg3Yp1FTmi50HAYAAA==";
-        let decoded_data_result = decode_standard(test_data).unwrap();
+        let test_data: &[u8] = &[
+            0x01, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x15, 0x00, 0x00, 0x00, 0xc5, 0xbb,
+            0x1d, 0x02, 0x0d, 0xd8, 0xa7, 0x51, 0x53, 0x9a, 0x2e, 0x74, 0x1c, 0x06, 0x00, 0x00,
+        ];
 
-        let (_, result) = get_sid_data(&decoded_data_result).unwrap();
+        let (_, result) = get_sid_data(test_data).unwrap();
         assert_eq!(
             result.to_string(),
             "S-1-5-21-35503045-1369954317-1949211219-1564"
