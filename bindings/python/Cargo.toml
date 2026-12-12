@@ -19,10 +19,10 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # pyo3 converts jiff 0.2 types (feature `jiff-02`), not jiff 1.x.
-jiff = { version = "0.2", default-features = false }
+jiff = { version = "0.2.46", default-features = false }
 macos-unifiedlogs = { path = "../.." }
 pyo3 = { version = "0.30.1", features = ["abi3-py311", "jiff-02"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 tracing = "0.1.44"
 
 [dev-dependencies]
