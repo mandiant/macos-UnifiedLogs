@@ -36,11 +36,14 @@ impl<'a> Iterator for RawChunksReader<'a> {
     type Item = Result<RawChunk<'a>, ParseError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.input.is_empty() {
+        // Taken out of `self`, so every error return below leaves the reader
+        // empty and ends the iteration instead of retrying the same bytes.
+        let chunk_start = std::mem::take(&mut self.input);
+        if chunk_start.is_empty() {
             return None;
         }
 
-        let (input, preamble) = match ChunkPreamble::parse(self.input) {
+        let (input, preamble) = match ChunkPreamble::parse(chunk_start) {
             Ok(ok) => ok,
             Err(e) => return Some(Err(e.to_parse_error())),
         };
@@ -53,7 +56,7 @@ impl<'a> Iterator for RawChunksReader<'a> {
             Err(e) => return Some(Err(e.to_parse_error())),
         };
 
-        let consumed = self.input.len() - input.len();
+        let consumed = chunk_start.len() - input.len();
         let missing_to_pad = (self.padding - (consumed % self.padding)) % self.padding;
         let (input, _pad) = match take(missing_to_pad)(input) {
             Ok(ok) => ok,
@@ -73,6 +76,26 @@ impl<'a> Iterator for RawChunksReader<'a> {
 mod tests {
     use super::super::helpers::tests::test_data_path;
     use super::*;
+
+    fn header_chunk(data_size: u64) -> Vec<u8> {
+        let mut bytes = 0x1000_u32.to_le_bytes().to_vec();
+        bytes.extend(0x11_u32.to_le_bytes());
+        bytes.extend(data_size.to_le_bytes());
+        bytes.extend([0; 8]);
+        bytes
+    }
+
+    // Callers that skip errors must still reach the end of the iterator.
+    #[test_case::test_case(header_chunk(0xFFFF_FFFF_FFFF_FFF0); "size f0")]
+    #[test_case::test_case(header_chunk(0xFFFF_FFFF_FFFF_FFF1); "size f1")]
+    #[test_case::test_case(header_chunk(0xFFFF_FFFF_FFFF_FFFF); "size ff")]
+    #[test_case::test_case(header_chunk(8)[..10].to_vec(); "truncated preamble")]
+    #[test_case::test_case([&header_chunk(9)[..], &[0]].concat(); "missing padding")]
+    fn stops_after_an_error(data: Vec<u8>) {
+        let mut reader = RawChunksReader::new(&data);
+        assert!(matches!(reader.next(), Some(Err(_))));
+        assert!(reader.next().is_none());
+    }
 
     #[test]
     fn read_big_sur_catalog() -> anyhow::Result<()> {
