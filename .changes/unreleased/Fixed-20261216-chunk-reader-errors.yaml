@@ -1,6 +1,0 @@
-kind: Fixed
-body: |
-  A tracev3 chunk with an impossible size no longer makes `ChunksReader` and `RawChunksReader`
-  return the same error forever: iteration ends after the first error. A chunkset that claims a
-  larger uncompressed size than its LZ4 data can hold is rejected before memory is allocated.
-time: 2026-12-16T00:00:00.000000000Z

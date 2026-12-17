@@ -106,14 +106,7 @@ fn parse_dns_config<'a>(
             2 => scopes.push(parse_dns_resolver(config_data)?.1),
             _ => {
                 warn!("Unknown DNS config type. Neither resolver or scope: {resolver_or_scope}");
-                return Ok((
-                    remaining,
-                    // format!(
-                    //     "Unknown DNS config type. Neither resolver or scope: {resolver_or_scope}: {}",
-                    //     encode_standard(data)
-                    // ),
-                    FullDnsConfig { resolvers, scopes },
-                ));
+                return Ok((remaining, FullDnsConfig { resolvers, scopes }));
             }
         };
         count += 1;
