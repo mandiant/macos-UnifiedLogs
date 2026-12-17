@@ -158,6 +158,18 @@ impl<'a> ChunksetPayload<'a> {
                         Some("chunkset compressed payload"),
                     ));
                 };
+                // lz4_flex allocates `uncompressed_size` up front, and an LZ4 block
+                // cannot expand to more than 255 times its own size.
+                if u64::from(uncompressed_size) > payload.len() as u64 * 255 {
+                    return Err(ParseError::decompress_error(
+                        0,
+                        format!(
+                            "uncompressed size {uncompressed_size} exceeds what {} compressed bytes can hold",
+                            payload.len()
+                        ),
+                        Some("chunkset LZ4 decompress"),
+                    ));
+                }
                 let decompressed = lz4_flex::decompress(payload, uncompressed_size as usize)
                     .map_err(|e| {
                         ParseError::decompress_error(
@@ -265,6 +277,31 @@ mod tests {
         assert_eq!(preamble_data.sub_tag, 0x11);
         assert_eq!(preamble_data.data_size, 0x1fb0);
 
+        Ok(())
+    }
+
+    fn lz4_chunkset(uncompressed_size: u32, block: &[u8]) -> Vec<u8> {
+        let mut bytes = BV41_COMPRESSED.to_le_bytes().to_vec();
+        bytes.extend(uncompressed_size.to_le_bytes());
+        bytes.extend((block.len() as u32).to_le_bytes());
+        bytes.extend(block);
+        bytes
+    }
+
+    #[test]
+    fn rejects_impossible_lz4_uncompressed_size() {
+        let block = lz4_flex::compress(b"unified log");
+        let data = lz4_chunkset(16 * 1024 * 1024, &block);
+        let err = ChunksetPayload::parse(&data).unwrap_err();
+        assert!(err.to_string().contains("exceeds"), "{err}");
+    }
+
+    #[test]
+    fn accepts_highly_compressible_lz4_chunkset() -> anyhow::Result<()> {
+        let plain = vec![0_u8; 1024 * 1024];
+        let block = lz4_flex::compress(&plain);
+        let data = lz4_chunkset(plain.len() as u32, &block);
+        assert_eq!(ChunksetPayload::parse(&data)?.as_bytes(), plain);
         Ok(())
     }
 
