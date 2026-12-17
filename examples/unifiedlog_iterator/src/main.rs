@@ -6,8 +6,9 @@
 // See the License for the specific language governing permissions and limitations under the License.
 
 use macos_unifiedlogs::cache::{StringCatalog, StringStorage};
+use macos_unifiedlogs::chunks::firehose::item::{parse_items_data, parse_trace_items};
 use macos_unifiedlogs::filesystem::{InMemoryProvider, LiveSystemProvider, LogarchiveProvider};
-use macos_unifiedlogs::log_entry::LogEntry;
+use macos_unifiedlogs::log_entry::{ItemsData, LogEntry};
 use macos_unifiedlogs::logarchive::{VisitOptions, visit_provider_with_options};
 use macos_unifiedlogs::timesync::TimestampResolver;
 use macos_unifiedlogs::tracev3::{OversizeCache, visit_tracev3};
@@ -459,6 +460,7 @@ impl OutputWriter {
                     "Raw Message",
                     "Boot UUID",
                     "System Timezone Name",
+                    "Items",
                 ])?;
                 csv_writer.flush()?;
                 OutputWriterEnum::Csv(Box::new(csv_writer))
@@ -476,6 +478,17 @@ impl OutputWriter {
     }
 
     pub fn write_record(&mut self, record: &LogEntry<'_, '_>) -> Result<(), Box<dyn Error>> {
+        let items = match record.items() {
+            ItemsData::Regular { data, flags, .. } => {
+                if let Ok((_, parsed)) = parse_items_data(data, *flags) {
+                    parsed.items
+                } else {
+                    Vec::new()
+                }
+            }
+            ItemsData::Trace { data } => parse_trace_items(data),
+            _ => Vec::new(),
+        };
         match &mut self.writer {
             OutputWriterEnum::Csv(csv_writer) => {
                 csv_writer.write_record(&[
@@ -501,10 +514,23 @@ impl OutputWriter {
                     record.raw_message(),
                     &format_uuid(record.boot_uuid),
                     &record.timezone_name,
+                    &serde_json::to_value(items).unwrap().to_string(),
                 ])?;
             }
             OutputWriterEnum::Json(json_writer) => {
-                writeln!(json_writer, "{}", serde_json::to_string(record)?)?;
+                let mut value = serde_json::to_value(record).unwrap();
+
+                value
+                    .as_object_mut()
+                    .unwrap()
+                    .insert(
+                        String::from("items"),
+                        serde_json::to_value(&items)
+                            .unwrap_or(serde_json::Value::Array(Vec::new())),
+                    )
+                    .unwrap_or_default();
+
+                writeln!(json_writer, "{}", serde_json::to_string(&value)?)?;
             }
         }
         Ok(())
