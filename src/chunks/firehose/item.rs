@@ -11,6 +11,7 @@ use nom::{
         be_u8, be_u16, be_u32, be_u64, le_i8, le_i16, le_i32, le_i64, le_u8, le_u16,
     },
 };
+use serde::Serialize;
 use tracing::warn;
 
 use super::super::super::helpers::{extract_string_size, padding_size, utf8_str_sized};
@@ -20,7 +21,9 @@ use super::flags::FirehoseFlags;
 ///
 /// Multiple raw byte values map to the same logical kind (e.g. 0x20 and 0x22 are
 /// both `String`). Uses `num_enum::FromPrimitive` with `alternatives` to handle this.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, num_enum::IntoPrimitive, num_enum::FromPrimitive)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, num_enum::IntoPrimitive, num_enum::FromPrimitive, Serialize,
+)]
 #[repr(u8)]
 pub enum RawItemKind {
     #[num_enum(alternatives = [0x02])]
@@ -46,7 +49,7 @@ pub enum RawItemKind {
 }
 
 /// Zero-copy item value — borrows strings directly from the input buffer.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub enum RawItemValue<'a> {
     /// Precision items, unknowns.
     Empty,
@@ -70,7 +73,7 @@ pub enum RawItemValue<'a> {
 }
 
 /// A single parsed firehose item.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct RawFirehoseItem<'a> {
     pub item_type: RawItemKind,
     /// For string-like items: the `string_size` from the header.
