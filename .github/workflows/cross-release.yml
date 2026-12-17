@@ -36,7 +36,7 @@ jobs:
       - name: Build Example
         shell: bash
         env:
-          TARGET: ${{ matrix.target }}
+          TARGET: ${{ matrix.info.target }}
         run: cd examples && cross build --release --target "${TARGET}"
 
       - name: Package Example

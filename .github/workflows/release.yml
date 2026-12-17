@@ -38,6 +38,12 @@ jobs:
       - name: Update Rust toolchain
         run: rustup upgrade
 
+      - name: Add macOS Intel target
+        if: matrix.info.os == 'macOS-latest'
+        env:
+          TARGET: ${{ matrix.info.target }}
+        run: rustup target add ${TARGET}
+
       - name: Build Example
         shell: bash
         env:
