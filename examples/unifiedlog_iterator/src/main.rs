@@ -478,19 +478,19 @@ impl OutputWriter {
     }
 
     pub fn write_record(&mut self, record: &LogEntry<'_, '_>) -> Result<(), Box<dyn Error>> {
+        let items = match record.items() {
+            ItemsData::Regular { data, flags, .. } => {
+                if let Ok((_, parsed)) = parse_items_data(data, *flags) {
+                    parsed.items
+                } else {
+                    Vec::new()
+                }
+            }
+            ItemsData::Trace { data } => parse_trace_items(data),
+            _ => Vec::new(),
+        };
         match &mut self.writer {
             OutputWriterEnum::Csv(csv_writer) => {
-                let items = match record.items() {
-                    ItemsData::Regular { data, flags, .. } => {
-                        if let Ok((_, parsed)) = parse_items_data(data, *flags) {
-                            parsed.items
-                        } else {
-                            Vec::new()
-                        }
-                    }
-                    ItemsData::Trace { data } => parse_trace_items(data),
-                    _ => Vec::new(),
-                };
                 csv_writer.write_record(&[
                     &record.timestamp().to_string(),
                     &format!("{:?}", record.event_type),
@@ -518,18 +518,6 @@ impl OutputWriter {
                 ])?;
             }
             OutputWriterEnum::Json(json_writer) => {
-                let items = match record.items() {
-                    ItemsData::Regular { data, flags, .. } => {
-                        if let Ok((_, parsed)) = parse_items_data(data, *flags) {
-                            parsed.items
-                        } else {
-                            Vec::new()
-                        }
-                    }
-                    ItemsData::Trace { data } => parse_trace_items(data),
-                    _ => Vec::new(),
-                };
-
                 let mut value = serde_json::to_value(record).unwrap();
 
                 value
