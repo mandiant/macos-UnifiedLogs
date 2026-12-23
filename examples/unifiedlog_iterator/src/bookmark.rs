@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Bookmark {
@@ -87,9 +88,9 @@ impl Bookmark {
 
         // Create directory if it doesn't exist
         if let Err(e) = std::fs::create_dir_all(&bookmark_dir) {
-            eprintln!(
-                "Warning: Failed to create bookmark directory {:?}: {}",
-                bookmark_dir, e
+            warn!(
+                "Failed to create bookmark directory {path}: {e}",
+                path = bookmark_dir.display()
             );
         }
 

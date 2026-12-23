@@ -39,6 +39,9 @@ Logs typically retain about 30 days of information. Starting points for reviewin
 
 Unified Logs are complex; some warnings are expected on real data. Errors or crashes should be reported.
 
+Warnings and errors go to stderr as JSON lines (one object per line), separate from the parsed
+output on stdout. Add `2> issues.jsonl` to keep them in a file.
+
 - `Failed to read UUIDText <uuid>` / `Failed to parse DSC <uuid>` — a string file referenced
   by a log entry is missing or malformed. The macOS `log` command reports the same
   situation as `error: ~~> Invalid image <UUID>`.

@@ -13,7 +13,7 @@ use macos_unifiedlogs::timesync::TimestampResolver;
 use macos_unifiedlogs::tracev3::{OversizeCache, visit_tracev3};
 use macos_unifiedlogs::traits::FileProvider;
 use std::error::Error;
-use std::fs::{self, File};
+use std::fs;
 use std::io::Write;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -211,8 +211,6 @@ impl From<Format> for &str {
 }
 
 fn main() {
-    let log_file =
-        File::create(PathBuf::from("issues.jsonl")).expect("Could not create issues.jsonl file");
     let _ = tracing_subscriber::registry()
         .with(
             layer()
@@ -222,7 +220,7 @@ fn main() {
                 .with_target(false)
                 .flatten_event(true)
                 .with_span_list(false)
-                .with_writer(log_file),
+                .with_writer(std::io::stderr),
         )
         .with(LevelFilter::WARN)
         .init();
@@ -317,19 +315,17 @@ fn main() {
 
     // Check if interrupted by signal
     if SIGINT_RECEIVED.load(Ordering::SeqCst) {
-        eprintln!("\nReceived interrupt signal, saving bookmark...");
+        warn!("Received interrupt signal, saving bookmark...");
         match bookmark.lock() {
             Ok(bookmark) => {
                 if let Err(e) = bookmark.save_bookmark(&bookmark_path) {
-                    eprintln!("Failed to save bookmark on interrupt: {e}");
+                    error!("Failed to save bookmark on interrupt: {e}");
                 } else {
-                    eprintln!("Bookmark saved to {path}", path = bookmark_path.display());
+                    warn!("Bookmark saved to {path}", path = bookmark_path.display());
                 }
             }
             Err(_) => {
-                eprintln!(
-                    "Warning: Could not acquire bookmark lock (mutex poisoned). Bookmark not saved."
-                );
+                error!("Could not acquire bookmark lock (mutex poisoned). Bookmark not saved.");
             }
         }
         std::process::exit(0);
