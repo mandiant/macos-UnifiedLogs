@@ -6,12 +6,8 @@ use macos_unifiedlogs::{
     logarchive::{load_timesync_data, visit_live_system, visit_logarchive},
     traits::FileProvider,
 };
-use std::{
-    fs::{self, File},
-    io::Write,
-    path::PathBuf,
-};
-use tracing::{info, level_filters::LevelFilter};
+use std::{fs, io::Write, path::PathBuf};
+use tracing::{error, info, level_filters::LevelFilter};
 use tracing_subscriber::{fmt::layer, layer::SubscriberExt, util::SubscriberInitExt};
 
 mod viewer;
@@ -53,8 +49,6 @@ impl From<Format> for &str {
 }
 
 fn main() {
-    let log_file =
-        File::create(PathBuf::from("issues.jsonl")).expect("Could not create issues.jsonl file");
     let _ = tracing_subscriber::registry()
         .with(
             layer()
@@ -64,7 +58,7 @@ fn main() {
                 .with_target(false)
                 .flatten_event(true)
                 .with_span_list(false)
-                .with_writer(log_file),
+                .with_writer(std::io::stderr),
         )
         .with(LevelFilter::WARN)
         .init();
@@ -87,7 +81,7 @@ fn main() {
 
     let mut writer = OutputWriter::new(Box::new(handle), output_format).unwrap();
     if args.show.is_none() {
-        eprintln!("No command option given")
+        error!("No command option given")
     }
     process_logs(args.show.unwrap(), &mut writer);
     info!("Finishing logrs...");

@@ -1,0 +1,7 @@
+kind: Changed
+body: |
+  `unifiedlog_iterator` and `logrs` write their warnings and errors to stderr as JSON lines (one
+  object per line) instead of to an `issues.jsonl` file in the current working directory, so
+  stdout carries only the parsed output. Redirect stderr (`2> issues.jsonl`) to get the v0.8.0
+  file back. The iterator's Ctrl-C/bookmark messages are JSON lines on stderr as well.
+time: 2026-12-23T00:00:00.000000000Z
